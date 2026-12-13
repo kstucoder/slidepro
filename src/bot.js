@@ -7,8 +7,6 @@ const db = require("./db");
 const { calcPrice, calcMustaqilPrice, currency, formatAmount } = require("./pricing");
 const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
-const click = require("./payments/click");
-const payme = require("./payments/payme");
 const inpay = require("./payments/inpay");
 const { startServer } = require("./server");
 
@@ -67,8 +65,6 @@ function formulaInline() {
 function paymentMethodsInline() {
   const kb = new InlineKeyboard();
   if (db.getSetting("manual_enabled")==="1") kb.text("💳 Karta orqali (chek bilan)","pay:manual").row();
-  if (db.getSetting("click_enabled")==="1" && config.click.serviceId) kb.text("🟢 Click","pay:click").row();
-  if (db.getSetting("payme_enabled")==="1" && config.payme.merchantId) kb.text("🔵 Payme","pay:payme").row();
   if (db.getSetting("inpay_enabled")==="1" && inpay.isConfigured()) kb.text("⚡ inPAY (Uzcard, Humo, Click, Payme)","pay:inpay").row();
   return kb;
 }
@@ -188,8 +184,6 @@ function payInline() {
   const m = (k) => db.getSetting(k)==="1" ? "✅" : "❌";
   return new InlineKeyboard()
     .text(m("manual_enabled")+" Karta (chek)","adm:toggle:manual_enabled").row()
-    .text(m("click_enabled")+" Click","adm:toggle:click_enabled").row()
-    .text(m("payme_enabled")+" Payme","adm:toggle:payme_enabled").row()
     .text(m("inpay_enabled")+" inPAY","adm:toggle:inpay_enabled").row()
     .text("⬅️ Orqaga","adm:back");
 }
@@ -531,7 +525,7 @@ async function proceedToPayment(ctx) {
   );
 }
 
-bot.callbackQuery(/^pay:(manual|click|payme|inpay)$/, async (ctx) => {
+bot.callbackQuery(/^pay:(manual|inpay)$/, async (ctx) => {
   if (ctx.session.step !== "await_payment_method") return ctx.answerCallbackQuery();
   const method = ctx.match[1], d = ctx.session.draft;
   if (method === "inpay" && !(Number(d.amount) >= inpay.MIN_AMOUNT))
@@ -559,18 +553,6 @@ bot.callbackQuery(/^pay:(manual|click|payme|inpay)$/, async (ctx) => {
       "Buyurtma: <b>#"+orderId+"</b>",
       { parse_mode:"HTML" }
     );
-  } else if (method === "click") {
-    const url = click.buildPaymentUrl(orderId, d.amount);
-    ctx.session.step = "idle";
-    await ctx.editMessageText("🟢 <b>Click</b> — #"+orderId+", "+formatAmount(d.amount)+" "+currency(),
-      { parse_mode:"HTML", reply_markup: new InlineKeyboard().url("💳 To'lash",url) });
-    await ctx.reply(isMustaqil ? "To'lov tasdiqlangach mustaqil ish avtomatik yuboriladi." : "To'lov tasdiqlangach taqdimot avtomatik yuboriladi.");
-  } else if (method === "payme") {
-    const url = payme.buildPaymentUrl(orderId, d.amount);
-    ctx.session.step = "idle";
-    await ctx.editMessageText("🔵 <b>Payme</b> — #"+orderId+", "+formatAmount(d.amount)+" "+currency(),
-      { parse_mode:"HTML", reply_markup: new InlineKeyboard().url("💳 To'lash",url) });
-    await ctx.reply(isMustaqil ? "To'lov tasdiqlangach mustaqil ish avtomatik yuboriladi." : "To'lov tasdiqlangach taqdimot avtomatik yuboriladi.");
   } else if (method === "inpay") {
     let pay;
     try {
@@ -581,7 +563,7 @@ bot.callbackQuery(/^pay:(manual|click|payme|inpay)$/, async (ctx) => {
       db.updateOrder(orderId, { status:"failed" });
       ctx.session.step = "await_payment_method";
       fulfill.notifyAdmins("⚠️ inPAY to'lov yaratilmadi (#"+orderId+"): "+e.message);
-      return ctx.editMessageText("⚠️ inPAY hozir javob bermadi. Boshqa to'lov usulini tanlang:",
+      return ctx.editMessageText("⚠️ inPAY hozir javob bermadi. Birozdan keyin qayta urinib ko'ring:",
         { reply_markup: paymentMethodsInline() });
     }
     ctx.session.step = "idle";

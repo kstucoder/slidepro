@@ -108,13 +108,13 @@ MAX_SLIDES=20
 CARD_NUMBER=8600 1234 5678 9012
 CARD_HOLDER=Aliyev Vali
 
-MANUAL_ENABLED=true
-CLICK_ENABLED=false
-PAYME_ENABLED=false
+MANUAL_ENABLED=false   # karta + chek; true qilsangiz yoqiladi
+INPAY_ENABLED=true
+INPAY_SECRET_KEY=...   # faqat Railway Variables'da saqlang
 ```
 
 > `OPENAI_API_KEY` bo'lmasa, uni qoldirib keting — bot faqat Anthropic bilan ishlaydi. Ikkalasi bo'lsa, admin panel orqali rejimni tanlaysiz.
-> Hozircha Click/Payme'ni `false` qoldiring — avval manual to'lov bilan ishga tushiramiz. Keyin yoqasiz.
+> Botda faqat ikki to'lov usuli bor: inPAY va karta + chek. Karta sukut bo'yicha o'chiq.
 
 ### 2.3. Volume ulash (MUHIM — baza saqlanishi uchun)
 Bu qadamsiz har redeploy'da buyurtmalar o'chib ketadi.
@@ -122,7 +122,7 @@ Bu qadamsiz har redeploy'da buyurtmalar o'chib ketadi.
 2. **Mount path** ga `/data` yozing.
 3. Saqlang. (Yuqoridagi `DB_PATH=/data/bot.sqlite` shu volume ichiga yozadi.)
 
-### 2.4. Public domen olish (avtomatik to'lov uchun keyin kerak)
+### 2.4. Public domen olish (ixtiyoriy, faqat inPAY webhook'i uchun)
 1. Service → **Settings** → **Networking** → **Generate Domain**.
 2. Railway sizga manzil beradi, masalan `https://taqdimot-bot-production.up.railway.app`.
 3. Bu manzilni **Variables** ga qo'shing:
@@ -143,7 +143,7 @@ Bot ishga tushdi (long polling).
 
 ---
 
-## 3-QISM. Botni sinab ko'rish (manual to'lov bilan)
+## 3-QISM. Botni sinab ko'rish (karta + chek bilan, avval admin panelda yoqing)
 
 1. Telegramda o'z botingizni oching (`@username_bot`), `/start` bosing.
 2. **🎨 Taqdimot yaratish** → mavzu yozing → sahifa sonini tanlang.
@@ -157,51 +157,13 @@ Agar shu ishlasa — bot to'liq tayyor. 🎉
 ### Admin panelni tekshirish
 Botda **🛠 Admin panel** tugmasi (faqat adminlarda ko'rinadi):
 - **📊 Buyurtmalar** — ✅ tasdiqlangan / ⏳ tasdiqlanmagan / 📋 hammasi
-- **💳 To'lov usullari** — Karta / Click / Payme yoqish-o'chirish
+- **💳 To'lov usullari** — Karta / inPAY yoqish-o'chirish
 - **🤖 AI provayder** — Anthropic / OpenAI / Ikkalasi (zaxirali)
 - **💰 Narx** va **💳 Karta** — o'zgartirish
 - **🎁 Bepul foydalanuvchilar** — ID bo'yicha qo'shish/o'chirish (ular to'lovsiz ishlaydi)
 - **👥 Adminlar** (faqat bosh admin) — yangi admin qo'shish/o'chirish
 
 > Bosh adminlar = `ADMIN_IDS` dagi shaxslar (o'chirib bo'lmaydi). Ular yangi adminlar va bepul foydalanuvchilarni boshqaradi. Adminlar va bepul foydalanuvchilar avtomatik to'lovsiz taqdimot yaratadi.
-
----
-
-## 4-QISM. (Ixtiyoriy) Click / Payme avtomatik to'lovni yoqish
-
-Buni faqat **merchant hisobingiz** bo'lsa qiling. Avval manual bilan ishlab turing.
-
-### Click
-1. Click bilan shartnoma tuzib, merchant kabinetidan oling: `SERVICE_ID`, `MERCHANT_ID`, `SECRET_KEY`, `MERCHANT_USER_ID`.
-2. Click kabinetida **webhook (callback) URL** sifatida quyidagini kiriting:
-   ```
-   https://SIZNING_PUBLIC_URL/payments/click
-   ```
-3. Railway Variables'ga qo'shing:
-   ```
-   CLICK_ENABLED=true
-   CLICK_SERVICE_ID=...
-   CLICK_MERCHANT_ID=...
-   CLICK_SECRET_KEY=...
-   CLICK_MERCHANT_USER_ID=...
-   ```
-4. Redeploy. Avval Click **sandbox** (test muhiti)da sinab ko'ring.
-
-### Payme
-1. Payme merchant kabinetidan oling: `MERCHANT_ID` va **kassa kaliti** (`KEY`).
-2. Payme kabinetida endpoint sifatida:
-   ```
-   https://SIZNING_PUBLIC_URL/payments/payme
-   ```
-3. Railway Variables'ga:
-   ```
-   PAYME_ENABLED=true
-   PAYME_MERCHANT_ID=...
-   PAYME_KEY=...
-   ```
-4. Redeploy. Payme **sandbox**da sinab ko'ring (summalar tiyinda: so'm × 100 — kod buni o'zi qiladi).
-
-So'ng botdagi 🛠 Admin panel'dan Click/Payme'ni yoqib qo'ying.
 
 ---
 
