@@ -4,7 +4,17 @@
 // - Matn qutilarda fit:"shrink" — uzun matn avtomatik kichrayadi, hech qachon chiqib ketmaydi.
 
 const { FONTS } = require("./theme");
-const { fitText } = require("./textfit");
+const { fitText, growFontSize, groupFontSize } = require("./textfit");
+
+// Yozuv o'lchamlari (proyektorda uzoqdan o'qilishi uchun kattalashtirildi).
+// Izoh matnlari bo'sh joyga qarab BASE..MAX oralig'ida kattalashadi.
+const FS = {
+  intro: [16, 19],      // kirish jumlasi
+  desc: [14, 17],       // kartalar izohi
+  descSmall: [13, 15.5],// tor qatorlardagi izoh
+  itemTitle: 16.5,      // karta sarlavhasi
+  label: 14,            // kichik yorliqlar
+};
 
 const W = 13.3, H = 7.5;
 const MX = 0.7; // chap/o'ng tashqi margin
@@ -28,6 +38,17 @@ function txt(slide, content, opts) {
 function txtFit(slide, content, opts) {
   const f = fitText(content, opts);
   slide.addText(f.content, Object.assign({ margin: 0, fit: "shrink" }, f.opts));
+}
+// Bitta matn: joy bo'lsa [fontSize, max] oralig'ida kattalashadi, bo'lmasa kichrayadi.
+function txtGrow(slide, content, opts, max) {
+  const size = typeof content === "string"
+    ? growFontSize(content, { w: opts.w, h: opts.h }, opts, opts.fontSize, max)
+    : opts.fontSize;
+  txt(slide, content, Object.assign({}, opts, { fontSize: size }));
+}
+// Bir slayddagi bir xil matnlar uchun umumiy o'lcham (kartalar bir xil ko'rinsin).
+function groupFs(list, opts, range) {
+  return groupFontSize(list, opts, range[0], range[1]);
 }
 
 // ---------- modern card ----------
@@ -89,7 +110,7 @@ function header(pres, slide, ctx, num, title, iconName) {
     color: t.secondary, align: "left", valign: "middle", transparency: 62,
   });
   txtFit(slide, title, {
-    x: MX + 0.95, y: 0.5, w: W - MX * 2 - 1.7, h: 0.85, fontFace: FONTS.head, fontSize: 25, bold: true,
+    x: MX + 0.95, y: 0.5, w: W - MX * 2 - 1.7, h: 0.85, fontFace: FONTS.head, fontSize: 27, bold: true,
     color: t.ink, align: "left", valign: "middle",
   });
   if (iconName) {
@@ -108,8 +129,8 @@ function title(pres, slide, d, ctx) {
   slide.addShape(pres.shapes.OVAL, { x: 9.7, y: -2.2, w: 6.2, h: 6.2, fill: { color: t.primary, transparency: 60 } });
   slide.addShape(pres.shapes.OVAL, { x: 11.4, y: 4.7, w: 4.2, h: 4.2, fill: { color: t.secondary, transparency: 64 } });
 
-  if (d.org) txt(slide, d.org, { x: MX, y: 0.6, w: 10.5, h: 0.4, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: t.onDark, charSpacing: 2.5 });
-  if (d.faculty) txt(slide, d.faculty, { x: MX, y: 1.0, w: 10.5, h: 0.35, fontFace: FONTS.body, fontSize: 12.5, color: t.onDark, transparency: 22 });
+  if (d.org) txt(slide, d.org, { x: MX, y: 0.6, w: 10.5, h: 0.4, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.onDark, charSpacing: 2.5 });
+  if (d.faculty) txt(slide, d.faculty, { x: MX, y: 1.0, w: 10.5, h: 0.35, fontFace: FONTS.body, fontSize: 14, color: t.onDark, transparency: 22 });
 
   // kicker pill
   pill(slide, pres, MX, 2.0, 2.5, 0.42, t.accent, (d.kicker || "TAQDIMOT"), t.dark);
@@ -126,7 +147,7 @@ function title(pres, slide, d, ctx) {
       txt(slide, [
         { text: (m.label || "") + "  ", options: { color: t.onDark } },
         { text: m.value || "", options: { color: t.card, bold: true } },
-      ], { x: MX, y: by, w: 8.5, h: 0.46, fontFace: FONTS.body, fontSize: 14.5, valign: "middle" });
+      ], { x: MX, y: by, w: 8.5, h: 0.46, fontFace: FONTS.body, fontSize: 16, valign: "middle" });
       by += 0.48;
     });
   }
@@ -145,34 +166,36 @@ function statCallout(pres, slide, d, ctx) {
   const hasItems = (d.items || []).length > 0;
   const topH = hasItems ? 3.05 : 4.6;
 
-  if (d.intro) txt(slide, d.intro, { x: MX, y: 1.75, w: 7.0, h: 1.25, fontFace: FONTS.body, fontSize: 16, color: t.ink, valign: "top", lineSpacingMultiple: 1.15 });
+  if (d.intro) txtGrow(slide, d.intro, { x: MX, y: 1.75, w: 7.0, h: 1.25, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, valign: "top", lineSpacingMultiple: 1.15 }, FS.intro[1]);
 
   if (d.highlight) {
-    const c = { x: MX, y: 3.15, w: 7.0, h: 1.6 };
+    const c = { x: MX, y: 3.15, w: 7.0, h: 1.5 };
     card(slide, pres, c.x, c.y, c.w, c.h, t.badTint);
     chip(slide, pres, ctx, c.x + 0.3, c.y + 0.32, 0.6, d.highlight.icon || "warning", t.card, t.bad, false);
-    txt(slide, d.highlight.label || "", { x: c.x + 1.05, y: c.y + 0.28, w: c.w - 1.3, h: 0.42, fontFace: FONTS.body, fontSize: 13, bold: true, color: t.bad });
-    txt(slide, d.highlight.text || "", { x: c.x + 1.05, y: c.y + 0.72, w: c.w - 1.3, h: 0.78, fontFace: FONTS.body, fontSize: 12.5, color: t.ink, lineSpacingMultiple: 1.1, valign: "top" });
+    txt(slide, d.highlight.label || "", { x: c.x + 1.05, y: c.y + 0.24, w: c.w - 1.3, h: 0.42, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.bad });
+    txtGrow(slide, d.highlight.text || "", { x: c.x + 1.05, y: c.y + 0.66, w: c.w - 1.3, h: 0.76, fontFace: FONTS.body, fontSize: FS.desc[0], color: t.ink, lineSpacingMultiple: 1.1, valign: "top" }, FS.desc[1]);
   }
 
   if (d.stat) {
     const sx = 8.05, sw = W - MX - sx;
-    card(slide, pres, sx, 1.75, sw, 3.0, t.primary, true);
-    if (d.stat.label) txt(slide, d.stat.label, { x: sx + 0.35, y: 2.0, w: sw - 0.7, h: 0.5, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: t.onDark });
+    card(slide, pres, sx, 1.75, sw, 2.9, t.primary, true);
+    if (d.stat.label) txt(slide, d.stat.label, { x: sx + 0.35, y: 2.0, w: sw - 0.7, h: 0.5, fontFace: FONTS.body, fontSize: FS.label, bold: true, color: t.onDark });
     txt(slide, d.stat.value || "", { x: sx + 0.35, y: 2.5, w: sw - 0.7, h: 1.05, fontFace: FONTS.head, fontSize: 48, bold: true, color: t.card });
-    if (d.stat.desc) txt(slide, d.stat.desc, { x: sx + 0.35, y: 3.6, w: sw - 0.7, h: 1.0, fontFace: FONTS.body, fontSize: 12.5, color: "EAF3F8", lineSpacingMultiple: 1.12, valign: "top" });
+    if (d.stat.desc) txtGrow(slide, d.stat.desc, { x: sx + 0.35, y: 3.55, w: sw - 0.7, h: 1.0, fontFace: FONTS.body, fontSize: FS.desc[0], color: "EAF3F8", lineSpacingMultiple: 1.12, valign: "top" }, 16);
   }
 
   // adaptive bottom items
   const items = (d.items || []).slice(0, 4);
   if (items.length) {
-    const cells = gridCells(items.length, { x: MX, y: 5.1, w: W - MX * 2, h: 1.75 }, 0.25, 0.2);
+    const cells = gridCells(items.length, { x: MX, y: 4.88, w: W - MX * 2, h: 2.07 }, 0.25, 0.2);
+    const dOpts = { fontFace: FONTS.body, lineSpacingMultiple: 1.06 };
+    const dfs = groupFs(items.map((it, i) => ({ text: it.desc, w: cells[i].w - 0.55, h: cells[i].h - 0.92 })), dOpts, FS.descSmall);
     items.forEach((it, i) => {
       const c = cells[i];
       card(slide, pres, c.x, c.y, c.w, c.h, t.card);
-      chip(slide, pres, ctx, c.x + 0.28, c.y + 0.3, 0.62, it.icon || "check", t.tint, t.secondary, true);
-      txtFit(slide, it.title || "", { x: c.x + 1.02, y: c.y + 0.28, w: c.w - 1.25, h: 0.6, fontFace: FONTS.body, fontSize: 14, bold: true, color: t.primary, valign: "middle" });
-      txtFit(slide, it.desc || "", { x: c.x + 0.3, y: c.y + 0.95, w: c.w - 0.55, h: c.h - 1.07, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, lineSpacingMultiple: 1.06, valign: "top" });
+      chip(slide, pres, ctx, c.x + 0.28, c.y + 0.16, 0.6, it.icon || "check", t.tint, t.secondary, true);
+      txtFit(slide, it.title || "", { x: c.x + 1.02, y: c.y + 0.16, w: c.w - 1.25, h: 0.6, fontFace: FONTS.body, fontSize: 16, bold: true, color: t.primary, valign: "middle" });
+      txtFit(slide, it.desc || "", { x: c.x + 0.3, y: c.y + 0.82, w: c.w - 0.55, h: c.h - 0.92, fontFace: FONTS.body, fontSize: dfs, color: t.mute, lineSpacingMultiple: 1.06, valign: "top" });
     });
   }
 }
@@ -190,22 +213,23 @@ function objectives(pres, slide, d, ctx) {
     card(slide, pres, MX, 1.75, W - MX * 2, 1.4, t.primary, true);
     slide.addShape(pres.shapes.OVAL, { x: MX + 0.35, y: 2.05, w: 0.8, h: 0.8, fill: { color: t.secondary } });
     slide.addImage({ path: ctx.icon(d.banner.icon || "target", "FFFFFF"), x: MX + 0.55, y: 2.25, w: 0.4, h: 0.4 });
-    txt(slide, d.banner.label || "Maqsad", { x: MX + 1.4, y: 1.95, w: W - MX * 2 - 1.8, h: 0.4, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: t.onDark, charSpacing: 1 });
-    txt(slide, d.banner.text || "", { x: MX + 1.4, y: 2.32, w: W - MX * 2 - 1.8, h: 0.75, fontFace: FONTS.body, fontSize: 14.5, color: t.card, lineSpacingMultiple: 1.08, valign: "top" });
+    txt(slide, d.banner.label || "Maqsad", { x: MX + 1.4, y: 1.95, w: W - MX * 2 - 1.8, h: 0.4, fontFace: FONTS.body, fontSize: FS.label, bold: true, color: t.onDark, charSpacing: 1 });
+    txtGrow(slide, d.banner.text || "", { x: MX + 1.4, y: 2.32, w: W - MX * 2 - 1.8, h: 0.75, fontFace: FONTS.body, fontSize: 16, color: t.card, lineSpacingMultiple: 1.08, valign: "top" }, 19);
     gridTop = 3.4;
   }
 
   const items = (d.items || []).slice(0, 6);
   const cells = gridCells(items.length, { x: MX, y: gridTop, w: W - MX * 2, h: 6.95 - gridTop }, 0.3, 0.3);
+  const ofs = groupFs(items.map((it, i) => ({ text: it.desc, w: cells[i].w - 1.65, h: Math.max(0.4, cells[i].h - 0.95) })), { fontFace: FONTS.body, lineSpacingMultiple: 1.08 }, FS.desc);
   items.forEach((it, i) => {
     const c = cells[i];
     card(slide, pres, c.x, c.y, c.w, c.h, t.card);
     chip(slide, pres, ctx, c.x + 0.32, c.y + 0.34, 0.88, it.icon || "check", t.tint, t.secondary, true);
     txt(slide, `0${i + 1}`, { x: c.x + c.w - 1.15, y: c.y + 0.2, w: 0.95, h: 0.65, fontFace: FONTS.head, fontSize: 32, bold: true, color: t.tint, align: "right" });
-    txtFit(slide, it.title || "", { x: c.x + 1.35, y: c.y + 0.26, w: c.w - 2.4, h: 0.5, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, valign: "middle" });
+    txtFit(slide, it.title || "", { x: c.x + 1.35, y: c.y + 0.26, w: c.w - 2.4, h: 0.5, fontFace: FONTS.body, fontSize: FS.itemTitle, bold: true, color: t.ink, valign: "middle" });
     // Izoh sarlavha ostida, ikonka yonida — kartaning qolgan balandligini to'liq oladi
     // (avval bo'yi juda kichik bo'lib, matn o'qib bo'lmas darajada maydalashardi).
-    txtFit(slide, it.desc || "", { x: c.x + 1.35, y: c.y + 0.8, w: c.w - 1.65, h: Math.max(0.4, c.h - 0.95), fontFace: FONTS.body, fontSize: 13, color: t.mute, lineSpacingMultiple: 1.08, valign: "top" });
+    txtFit(slide, it.desc || "", { x: c.x + 1.35, y: c.y + 0.8, w: c.w - 1.65, h: Math.max(0.4, c.h - 0.95), fontFace: FONTS.body, fontSize: ofs, color: t.mute, lineSpacingMultiple: 1.08, valign: "top" });
   });
 }
 
@@ -217,7 +241,7 @@ function steps(pres, slide, d, ctx) {
   lightBg(slide, t);
   header(pres, slide, ctx, d.number, d.title, d.icon);
 
-  if (d.intro) txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.7, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, lineSpacingMultiple: 1.1, valign: "top" });
+  if (d.intro) txtGrow(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.7, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, lineSpacingMultiple: 1.1, valign: "top" }, 18);
 
   const st = (d.items || []).slice(0, 6);
   const n = st.length || 1;
@@ -226,22 +250,23 @@ function steps(pres, slide, d, ctx) {
   const sh = hasNote ? 2.85 : 3.6;
   const gap = 0.18;
   const sw = (W - MX * 2 - gap * (n - 1)) / n;
+  const sfs = groupFs(st.map((it) => ({ text: it.desc, w: sw - 0.28, h: sh - 1.85 })), { fontFace: FONTS.body, lineSpacingMultiple: 1.04 }, n >= 5 ? FS.descSmall : FS.desc);
   st.forEach((it, i) => {
     const sx = MX + i * (sw + gap);
     card(slide, pres, sx, sy, sw, sh, t.card);
     const col = i % 2 === 0 ? t.primary : t.secondary;
     chip(slide, pres, ctx, sx + (sw - 0.78) / 2, sy + 0.32, 0.78, it.icon || "check", col, "FFFFFF", true);
     txt(slide, String(i + 1), { x: sx + 0.12, y: sy + 0.16, w: 0.5, h: 0.4, fontFace: FONTS.head, fontSize: 20, bold: true, color: t.tint });
-    txtFit(slide, it.title || "", { x: sx + 0.12, y: sy + 1.2, w: sw - 0.24, h: 0.5, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: t.ink, align: "center", valign: "middle" });
-    txtFit(slide, it.desc || "", { x: sx + 0.14, y: sy + 1.7, w: sw - 0.28, h: sh - 1.85, fontFace: FONTS.body, fontSize: 12, color: t.mute, align: "center", lineSpacingMultiple: 1.04, valign: "top" });
+    txtFit(slide, it.title || "", { x: sx + 0.12, y: sy + 1.2, w: sw - 0.24, h: 0.5, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, align: "center", valign: "middle" });
+    txtFit(slide, it.desc || "", { x: sx + 0.14, y: sy + 1.7, w: sw - 0.28, h: sh - 1.85, fontFace: FONTS.body, fontSize: sfs, color: t.mute, align: "center", lineSpacingMultiple: 1.04, valign: "top" });
   });
 
   if (hasNote) {
     const ny = sy + sh + 0.25;
     card(slide, pres, MX, ny, W - MX * 2, 6.9 - ny, t.tint);
     chip(slide, pres, ctx, MX + 0.32, ny + 0.28, 0.64, d.note.icon || "bolt", t.card, t.accent, true);
-    txt(slide, d.note.label || "", { x: MX + 1.1, y: ny + 0.16, w: W - MX * 2 - 1.4, h: 0.38, fontFace: FONTS.body, fontSize: 14, bold: true, color: t.primary });
-    txt(slide, d.note.text || "", { x: MX + 1.1, y: ny + 0.54, w: W - MX * 2 - 1.4, h: (6.9 - ny) - 0.62, fontFace: FONTS.body, fontSize: 13, color: t.ink, lineSpacingMultiple: 1.12, valign: "top" });
+    txt(slide, d.note.label || "", { x: MX + 1.1, y: ny + 0.16, w: W - MX * 2 - 1.4, h: 0.38, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.primary });
+    txtGrow(slide, d.note.text || "", { x: MX + 1.1, y: ny + 0.54, w: W - MX * 2 - 1.4, h: (6.9 - ny) - 0.62, fontFace: FONTS.body, fontSize: FS.desc[0], color: t.ink, lineSpacingMultiple: 1.12, valign: "top" }, FS.desc[1]);
   }
 }
 
@@ -254,24 +279,25 @@ function featureGrid(pres, slide, d, ctx) {
   header(pres, slide, ctx, d.number, d.title, d.icon);
 
   let top = 1.75;
-  if (d.intro) { txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.7, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, lineSpacingMultiple: 1.1, valign: "top" }); top = 2.6; }
+  if (d.intro) { txtGrow(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.7, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, lineSpacingMultiple: 1.1, valign: "top" }, 18); top = 2.6; }
   const hasNote = !!d.note;
   const bottom = hasNote ? 6.15 : 6.95;
 
   const items = (d.items || []).slice(0, 6);
   const cells = gridCells(items.length, { x: MX, y: top, w: W - MX * 2, h: bottom - top }, 0.3, 0.3);
+  const ffs = groupFs(items.map((it, i) => ({ text: it.desc, w: cells[i].w - 1.65, h: cells[i].h - 1.12 })), { fontFace: FONTS.body, lineSpacingMultiple: 1.06 }, FS.desc);
   items.forEach((it, i) => {
     const c = cells[i];
     card(slide, pres, c.x, c.y, c.w, c.h, t.card);
     chip(slide, pres, ctx, c.x + 0.32, c.y + (c.h - 0.8) / 2 - 0.1, 0.8, it.icon || "check", t.tint, t.secondary, false);
-    txtFit(slide, it.title || "", { x: c.x + 1.35, y: c.y + 0.28, w: c.w - 1.65, h: 0.5, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.primary, valign: "middle" });
-    txtFit(slide, it.desc || "", { x: c.x + 1.35, y: c.y + 0.78, w: c.w - 1.65, h: c.h - 1.12, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, lineSpacingMultiple: 1.06, valign: "top" });
+    txtFit(slide, it.title || "", { x: c.x + 1.35, y: c.y + 0.28, w: c.w - 1.65, h: 0.5, fontFace: FONTS.body, fontSize: FS.itemTitle, bold: true, color: t.primary, valign: "middle" });
+    txtFit(slide, it.desc || "", { x: c.x + 1.35, y: c.y + 0.78, w: c.w - 1.65, h: c.h - 1.12, fontFace: FONTS.body, fontSize: ffs, color: t.mute, lineSpacingMultiple: 1.06, valign: "top" });
   });
 
   if (hasNote) txt(slide, [
     { text: (d.note.label ? d.note.label + " " : ""), options: { bold: true, color: t.primary } },
     { text: d.note.text || "", options: { color: t.mute, italic: true } },
-  ], { x: MX, y: 6.3, w: W - MX * 2, h: 0.7, fontFace: FONTS.body, fontSize: 12.5, valign: "top", lineSpacingMultiple: 1.06 });
+  ], { x: MX, y: 6.3, w: W - MX * 2, h: 0.7, fontFace: FONTS.body, fontSize: 14, valign: "top", lineSpacingMultiple: 1.06 });
 }
 
 // =====================================================================
@@ -283,20 +309,21 @@ function layers(pres, slide, d, ctx) {
   header(pres, slide, ctx, d.number, d.title, d.icon);
 
   let top = 1.8;
-  if (d.intro) { txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.5, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, valign: "top" }); top = 2.3; }
+  if (d.intro) { txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.5, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, valign: "top" }); top = 2.3; }
 
   const ls = (d.items || []).slice(0, 4);
   const n = ls.length || 1;
   const cols = [t.secondary, t.primary, t.dark, t.primary];
   const gap = 0.22;
   const lh = (6.95 - top - gap * (n - 1)) / n;
+  const lfs = groupFs(ls.map((it) => ({ text: it.desc, w: W - MX * 2 - 2.9, h: lh - 0.76 })), { fontFace: FONTS.body, lineSpacingMultiple: 1.05 }, FS.desc);
   ls.forEach((it, i) => {
     const ly = top + i * (lh + gap);
     slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: MX, y: ly, w: W - MX * 2, h: lh, rectRadius: 0.13, fill: { color: cols[i % cols.length] }, shadow: softShadow() });
     txt(slide, it.num || String(n - i), { x: MX + 0.3, y: ly + (lh - 0.9) / 2, w: 1.0, h: 0.9, fontFace: FONTS.head, fontSize: 46, bold: true, color: t.card, align: "center", valign: "middle", transparency: 35 });
     chip(slide, pres, ctx, MX + 1.55, ly + (lh - 0.66) / 2, 0.66, it.icon || "layers", t.card, cols[i % cols.length], true);
-    txtFit(slide, it.title || "", { x: MX + 2.45, y: ly + 0.24, w: W - MX * 2 - 2.9, h: 0.5, fontFace: FONTS.body, fontSize: 17, bold: true, color: t.card, valign: "middle" });
-    txtFit(slide, it.desc || "", { x: MX + 2.45, y: ly + 0.74, w: W - MX * 2 - 2.9, h: lh - 1.05, fontFace: FONTS.body, fontSize: 12, color: "F0F6F9", lineSpacingMultiple: 1.05, valign: "top" });
+    txtFit(slide, it.title || "", { x: MX + 2.45, y: ly + 0.14, w: W - MX * 2 - 2.9, h: 0.5, fontFace: FONTS.body, fontSize: 18, bold: true, color: t.card, valign: "middle" });
+    txtFit(slide, it.desc || "", { x: MX + 2.45, y: ly + 0.64, w: W - MX * 2 - 2.9, h: lh - 0.76, fontFace: FONTS.body, fontSize: lfs, color: "F0F6F9", lineSpacingMultiple: 1.05, valign: "top" });
   });
 }
 
@@ -308,36 +335,40 @@ function splitList(pres, slide, d, ctx) {
   lightBg(slide, t);
   header(pres, slide, ctx, d.number, d.title, d.icon);
 
-  if (d.intro) txt(slide, d.intro, { x: MX, y: 1.7, w: 7.0, h: 1.0, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, lineSpacingMultiple: 1.15, valign: "top" });
+  if (d.intro) txtGrow(slide, d.intro, { x: MX, y: 1.7, w: 7.0, h: 1.0, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, lineSpacingMultiple: 1.15, valign: "top" }, FS.intro[1]);
 
   const items = (d.items || []).slice(0, 8);
   const listY = d.intro ? 2.85 : 1.75;
   const listH = 6.9 - listY;
   card(slide, pres, MX, listY, 7.0, listH, t.card);
-  if (d.listTitle) txt(slide, d.listTitle, { x: MX + 0.35, y: listY + 0.25, w: 6.3, h: 0.45, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.primary });
+  if (d.listTitle) txt(slide, d.listTitle, { x: MX + 0.35, y: listY + 0.25, w: 6.3, h: 0.45, fontFace: FONTS.body, fontSize: 16, bold: true, color: t.primary });
   const rowStart = listY + (d.listTitle ? 0.85 : 0.4);
-  const rowH = Math.min(0.56, (listY + listH - rowStart - 0.2) / Math.max(items.length, 1));
+  // Qatorlar ro'yxat kartasini to'liq egallaydi (avval pastda bo'sh joy qolardi)
+  const rowH = Math.min(1.0, (listY + listH - rowStart - 0.2) / Math.max(items.length, 1));
+  const rowText = (it) => (typeof it === "string" ? it : it.text || "");
+  const rfs = groupFs(items.map((it) => ({ text: rowText(it), w: 5.95, h: rowH - 0.06 })), { fontFace: FONTS.body }, [15, 18]);
   items.forEach((it, i) => {
     const ry = rowStart + i * rowH;
-    slide.addImage({ path: ctx.icon("check", t.good), x: MX + 0.38, y: ry + 0.04, w: 0.3, h: 0.3 });
-    txtFit(slide, typeof it === "string" ? it : it.text || "", { x: MX + 0.82, y: ry, w: 5.95, h: rowH, fontFace: FONTS.body, fontSize: 13, color: t.ink, valign: "middle" });
+    const ic = Math.min(0.36, rowH * 0.6);
+    slide.addImage({ path: ctx.icon("check", t.good), x: MX + 0.36, y: ry + (rowH - ic) / 2, w: ic, h: ic });
+    txtFit(slide, rowText(it), { x: MX + 0.86, y: ry, w: 5.95, h: rowH, fontFace: FONTS.body, fontSize: rfs, color: t.ink, valign: "middle" });
   });
 
   if (d.panel) {
     const px = 8.05, pw = W - MX - px;
     card(slide, pres, px, 1.75, pw, 2.35, t.primary, true);
-    if (d.panel.label) txt(slide, d.panel.label, { x: px + 0.32, y: 1.95, w: pw - 0.6, h: 0.4, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: t.onDark });
+    if (d.panel.label) txt(slide, d.panel.label, { x: px + 0.32, y: 1.95, w: pw - 0.6, h: 0.4, fontFace: FONTS.body, fontSize: FS.label, bold: true, color: t.onDark });
     const lines = (d.panel.lines || []).map((l, i, arr) => ({ text: l, options: { bold: true, breakLine: i < arr.length - 1 } }));
     txt(slide, lines, { x: px + 0.32, y: 2.4, w: pw - 0.6, h: 1.0, fontFace: FONTS.body, fontSize: 18, color: t.card, lineSpacingMultiple: 1.18, valign: "top" });
-    if (d.panel.foot) txt(slide, d.panel.foot, { x: px + 0.32, y: 3.5, w: pw - 0.6, h: 0.5, fontFace: FONTS.body, fontSize: 11, italic: true, color: "EAF3F8", valign: "top" });
+    if (d.panel.foot) txt(slide, d.panel.foot, { x: px + 0.32, y: 3.5, w: pw - 0.6, h: 0.5, fontFace: FONTS.body, fontSize: 12.5, italic: true, color: "EAF3F8", valign: "top" });
   }
   if (d.highlight) {
     const px = 8.05, pw = W - MX - px;
     card(slide, pres, px, 4.25, pw, 2.45, t.goodTint);
     slide.addImage({ path: ctx.icon(d.highlight.icon || "up", t.good), x: px + 0.32, y: 4.5, w: 0.5, h: 0.5 });
-    txt(slide, d.highlight.label || "", { x: px + 0.95, y: 4.52, w: pw - 1.2, h: 0.45, fontFace: FONTS.body, fontSize: 13, bold: true, color: t.good, valign: "middle" });
+    txt(slide, d.highlight.label || "", { x: px + 0.95, y: 4.52, w: pw - 1.2, h: 0.45, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.good, valign: "middle" });
     txt(slide, d.highlight.value || "", { x: px + 0.32, y: 5.1, w: pw - 0.6, h: 0.9, fontFace: FONTS.head, fontSize: 38, bold: true, color: t.ink, align: "center", valign: "middle" });
-    if (d.highlight.desc) txt(slide, d.highlight.desc, { x: px + 0.32, y: 6.0, w: pw - 0.6, h: 0.6, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, align: "center", lineSpacingMultiple: 1.05, valign: "top" });
+    if (d.highlight.desc) txt(slide, d.highlight.desc, { x: px + 0.32, y: 6.0, w: pw - 0.6, h: 0.6, fontFace: FONTS.body, fontSize: 13, color: t.mute, align: "center", lineSpacingMultiple: 1.05, valign: "top" });
   }
 }
 
@@ -353,8 +384,8 @@ function dualColumn(pres, slide, d, ctx) {
   const lx = MX, rx = W - MX - colW;
   const top = 1.8;
 
-  if (d.leftTitle) txt(slide, d.leftTitle, { x: lx, y: top, w: colW, h: 0.45, fontFace: FONTS.body, fontSize: 16, bold: true, color: t.primary });
-  if (d.rightTitle) txt(slide, d.rightTitle, { x: rx, y: top, w: colW, h: 0.45, fontFace: FONTS.body, fontSize: 16, bold: true, color: t.primary });
+  if (d.leftTitle) txt(slide, d.leftTitle, { x: lx, y: top, w: colW, h: 0.45, fontFace: FONTS.body, fontSize: 17, bold: true, color: t.primary });
+  if (d.rightTitle) txt(slide, d.rightTitle, { x: rx, y: top, w: colW, h: 0.45, fontFace: FONTS.body, fontSize: 17, bold: true, color: t.primary });
 
   const left = (d.left || []).slice(0, 6);
   const right = (d.right || []).slice(0, 6);
@@ -363,7 +394,12 @@ function dualColumn(pres, slide, d, ctx) {
   const bottomLimit = hasStrip ? 5.78 : 6.85;
   const maxRows = Math.max(left.length, right.length, 1);
   const gapR = 0.14;
-  const rh = Math.min(1.0, (bottomLimit - rowsY - gapR * (maxRows - 1)) / maxRows);
+  const rh = Math.min(maxRows <= 2 ? 1.45 : 1.2, (bottomLimit - rowsY - gapR * (maxRows - 1)) / maxRows);
+  // Har ikki ustundagi izohlar uchun umumiy o'lcham
+  const TK = 0.42, DK = 0.58; // qator ichida sarlavha/izoh ulushi
+  const padV0 = Math.min(0.1, rh * 0.12);
+  const innerH0 = rh - padV0 * 2;
+  const dcfs = groupFs([...left.map((it) => ({ text: it.desc, w: colW - 1.05, h: innerH0 * DK })), ...right.map((it) => ({ text: it.desc, w: colW - 1.0, h: innerH0 * DK }))], { fontFace: FONTS.body }, FS.descSmall);
 
   // qator ichidagi matnni rh ga proporsional joylashtirish (PowerPoint-xavfsiz)
   const dot = [t.bad, t.accent, t.secondary, t.mute, t.primary, t.good];
@@ -376,11 +412,11 @@ function dualColumn(pres, slide, d, ctx) {
     const padV = Math.min(0.1, rh * 0.12);
     if (hasDesc) {
       const innerH = rh - padV * 2;
-      const titleH = innerH * 0.54, descH = innerH * 0.46;
-      txtFit(slide, it.title, { x: lx + 0.85, y: y + padV, w: colW - 1.05, h: titleH, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: t.ink, valign: "bottom" });
-      txtFit(slide, it.desc, { x: lx + 0.85, y: y + padV + titleH, w: colW - 1.05, h: descH, fontFace: FONTS.body, fontSize: 10.5, color: t.mute, valign: "top" });
+      const titleH = innerH * TK, descH = innerH * DK;
+      txtFit(slide, it.title, { x: lx + 0.85, y: y + padV, w: colW - 1.05, h: titleH, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, valign: "bottom" });
+      txtFit(slide, it.desc, { x: lx + 0.85, y: y + padV + titleH, w: colW - 1.05, h: descH, fontFace: FONTS.body, fontSize: dcfs, color: t.mute, valign: "top" });
     } else {
-      txtFit(slide, it.title || "", { x: lx + 0.85, y, w: colW - 1.05, h: rh, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: t.ink, valign: "middle" });
+      txtFit(slide, it.title || "", { x: lx + 0.85, y, w: colW - 1.05, h: rh, fontFace: FONTS.body, fontSize: 15.5, bold: true, color: t.ink, valign: "middle" });
     }
   });
   right.forEach((it, i) => {
@@ -392,22 +428,24 @@ function dualColumn(pres, slide, d, ctx) {
     const padV = Math.min(0.1, rh * 0.12);
     if (hasDesc) {
       const innerH = rh - padV * 2;
-      const titleH = innerH * 0.54, descH = innerH * 0.46;
-      txtFit(slide, it.title, { x: rx + 0.78, y: y + padV, w: colW - 1.0, h: titleH, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: col, valign: "bottom" });
-      txtFit(slide, it.desc, { x: rx + 0.78, y: y + padV + titleH, w: colW - 1.0, h: descH, fontFace: FONTS.body, fontSize: 10.5, color: t.mute, valign: "top" });
+      const titleH = innerH * TK, descH = innerH * DK;
+      txtFit(slide, it.title, { x: rx + 0.78, y: y + padV, w: colW - 1.0, h: titleH, fontFace: FONTS.body, fontSize: 15, bold: true, color: col, valign: "bottom" });
+      txtFit(slide, it.desc, { x: rx + 0.78, y: y + padV + titleH, w: colW - 1.0, h: descH, fontFace: FONTS.body, fontSize: dcfs, color: t.mute, valign: "top" });
     } else {
-      txtFit(slide, it.title || "", { x: rx + 0.78, y, w: colW - 1.0, h: rh, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: col, valign: "middle" });
+      txtFit(slide, it.title || "", { x: rx + 0.78, y, w: colW - 1.0, h: rh, fontFace: FONTS.body, fontSize: 15.5, bold: true, color: col, valign: "middle" });
     }
   });
 
   if (hasStrip) {
-    slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: rx, y: 5.98, w: colW, h: 0.8, rectRadius: 0.13, fill: { color: t.primary } });
+    // Qatorlar kam bo'lsa — lenta ular ostiga yaqinlashadi (o'rtada bo'sh joy qolmaydi)
+    const sy = Math.min(5.98, rowsY + maxRows * (rh + gapR) + 0.1);
+    slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: rx, y: sy, w: colW, h: 0.8, rectRadius: 0.13, fill: { color: t.primary } });
     const runs = [];
     d.strip.forEach((s, i) => {
       runs.push({ text: (i > 0 ? "    " : "") + s.value + " ", options: { bold: true, color: t.card } });
       runs.push({ text: s.label, options: { color: t.onDark } });
     });
-    txt(slide, runs, { x: rx + 0.2, y: 5.98, w: colW - 0.4, h: 0.8, fontFace: FONTS.body, fontSize: 14, align: "center", valign: "middle" });
+    txt(slide, runs, { x: rx + 0.2, y: sy, w: colW - 0.4, h: 0.8, fontFace: FONTS.body, fontSize: 16, align: "center", valign: "middle" });
   }
 }
 
@@ -419,7 +457,7 @@ function metrics(pres, slide, d, ctx) {
   lightBg(slide, t);
   header(pres, slide, ctx, d.number, d.title, d.icon);
 
-  if (d.intro) txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.6, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, lineSpacingMultiple: 1.1, valign: "top" });
+  if (d.intro) txtGrow(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.6, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, lineSpacingMultiple: 1.1, valign: "top" }, 18);
 
   const stats = (d.stats || []).slice(0, 4);
   const hasStages = (d.stages || []).length > 0;
@@ -438,21 +476,22 @@ function metrics(pres, slide, d, ctx) {
       { text: s.value || "", options: { fontSize: 40, bold: true, color: col } },
       { text: s.unit ? " " + s.unit : "", options: { fontSize: 15, bold: true, color: t.mute } },
     ], { x: x + 0.25, y: sy + 0.25, w: cw - 0.5, h: 0.85, fontFace: FONTS.head, valign: "middle" });
-    txt(slide, s.label || "", { x: x + 0.27, y: sy + 1.12, w: cw - 0.5, h: 0.45, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: t.ink, valign: "top" });
-    if (s.sub) txt(slide, s.sub, { x: x + 0.27, y: sy + 1.55, w: cw - 0.5, h: 0.32, fontFace: FONTS.body, fontSize: 11, italic: true, color: t.good, valign: "top" });
+    txt(slide, s.label || "", { x: x + 0.27, y: sy + 1.12, w: cw - 0.5, h: 0.45, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.ink, valign: "top" });
+    if (s.sub) txt(slide, s.sub, { x: x + 0.27, y: sy + 1.55, w: cw - 0.5, h: 0.32, fontFace: FONTS.body, fontSize: 12.5, italic: true, color: t.good, valign: "top" });
   });
 
   if (hasStages) {
     const stages = d.stages.slice(0, 3);
     const gy = sy + sH + 0.25;
     card(slide, pres, MX, gy, W - MX * 2, 6.9 - gy, t.tint);
-    if (d.stagesTitle) txt(slide, d.stagesTitle, { x: MX + 0.35, y: gy + 0.22, w: 11, h: 0.4, fontFace: FONTS.body, fontSize: 14, bold: true, color: t.primary });
+    if (d.stagesTitle) txt(slide, d.stagesTitle, { x: MX + 0.35, y: gy + 0.22, w: 11, h: 0.4, fontFace: FONTS.body, fontSize: 15.5, bold: true, color: t.primary });
     const sgw = (W - MX * 2 - 0.7) / stages.length;
+    const mfs = groupFs(stages.map((st) => ({ text: st.desc, w: sgw - 0.3, h: (6.9 - gy) - 1.5 })), { fontFace: FONTS.body, lineSpacingMultiple: 1.05 }, FS.desc);
     stages.forEach((st, i) => {
       const sgx = MX + 0.35 + i * sgw;
       txt(slide, String(i + 1), { x: sgx, y: gy + 0.75, w: 0.55, h: 0.55, fontFace: FONTS.head, fontSize: 26, bold: true, color: t.secondary, valign: "middle" });
-      txt(slide, st.title || "", { x: sgx + 0.55, y: gy + 0.75, w: sgw - 0.7, h: 0.5, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: t.ink, valign: "middle" });
-      txt(slide, st.desc || "", { x: sgx, y: gy + 1.35, w: sgw - 0.3, h: (6.9 - gy) - 1.5, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, lineSpacingMultiple: 1.05, valign: "top" });
+      txt(slide, st.title || "", { x: sgx + 0.55, y: gy + 0.75, w: sgw - 0.7, h: 0.5, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, valign: "middle" });
+      txt(slide, st.desc || "", { x: sgx, y: gy + 1.35, w: sgw - 0.3, h: (6.9 - gy) - 1.5, fontFace: FONTS.body, fontSize: mfs, color: t.mute, lineSpacingMultiple: 1.05, valign: "top" });
     });
   }
 }
@@ -499,8 +538,8 @@ function chartLayout(pres, slide, d, ctx) {
       const x = MX + i * (cw + gap);
       slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.75, w: cw, h: 1.65, rectRadius: 0.13, fill: { color: cols[i % 4] }, shadow: softShadow() });
       txt(slide, c.value || "", { x: x + 0.1, y: 1.92, w: cw - 0.2, h: 0.8, fontFace: FONTS.head, fontSize: 29, bold: true, color: t.card, align: "center", valign: "middle" });
-      if (c.unit) txt(slide, c.unit, { x: x + 0.1, y: 2.68, w: cw - 0.2, h: 0.32, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: "EEF5F9", align: "center" });
-      txt(slide, c.label || "", { x: x + 0.1, y: 3.0, w: cw - 0.2, h: 0.32, fontFace: FONTS.body, fontSize: 11.5, color: "EEF5F9", align: "center" });
+      if (c.unit) txt(slide, c.unit, { x: x + 0.1, y: 2.68, w: cw - 0.2, h: 0.32, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: "EEF5F9", align: "center" });
+      txt(slide, c.label || "", { x: x + 0.1, y: 3.0, w: cw - 0.2, h: 0.34, fontFace: FONTS.body, fontSize: 13, color: "EEF5F9", align: "center" });
     });
     chartY = 3.6;
   }
@@ -510,7 +549,7 @@ function chartLayout(pres, slide, d, ctx) {
 
   if (d.chart) {
     card(slide, pres, MX, chartY, chartW, chartH, t.card);
-    if (d.chart.title) txt(slide, d.chart.title, { x: MX + 0.35, y: chartY + 0.18, w: chartW - 0.7, h: 0.4, fontFace: FONTS.body, fontSize: 13, bold: true, color: t.primary });
+    if (d.chart.title) txt(slide, d.chart.title, { x: MX + 0.35, y: chartY + 0.18, w: chartW - 0.7, h: 0.4, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.primary });
     const type = (d.chart.type || "bar").toLowerCase();
     const chartType = type === "line" ? pres.charts.LINE : type === "pie" ? pres.charts.PIE : pres.charts.BAR;
     const cd = normalizeChartData(d.chart);
@@ -519,15 +558,15 @@ function chartLayout(pres, slide, d, ctx) {
       x: MX + 0.2, y: chartY + 0.6, w: chartW - 0.5, h: chartH - 1.0, barDir: "col",
       chartColors: [t.secondary, t.primary, t.accent, t.good, t.bad],
       chartArea: { fill: { color: "FFFFFF" } },
-      catAxisLabelColor: t.mute, catAxisLabelFontSize: 9,
-      valAxisLabelColor: t.mute, valAxisLabelFontSize: 9,
+      catAxisLabelColor: t.mute, catAxisLabelFontSize: 12,
+      valAxisLabelColor: t.mute, valAxisLabelFontSize: 11,
       valGridLine: { color: "E6EAED", size: 0.5 }, catGridLine: { style: "none" },
       // Kasr sonlar yaxlitlanmasin (avval 0,25 -> 0, 1,8 -> 2 bo'lib chiqardi)
       dataLabelFormatCode: cd.formatCode, valAxisLabelFormatCode: cd.formatCode,
       showValue: type !== "pie", showPercent: type === "pie",
-      dataLabelPosition: "outEnd", dataLabelColor: t.ink, dataLabelFontSize: 9.5, dataLabelFontBold: true,
+      dataLabelPosition: "outEnd", dataLabelColor: t.ink, dataLabelFontSize: 12, dataLabelFontBold: true,
       lineSmooth: type === "line", lineSize: 3,
-      showLegend: type === "pie", legendPos: "r", legendColor: t.mute,
+      showLegend: type === "pie", legendPos: "r", legendColor: t.mute, legendFontSize: 12,
     });
   }
   if (hasPanels) {
@@ -537,14 +576,14 @@ function chartLayout(pres, slide, d, ctx) {
     panels.forEach((p, i) => {
       const py = chartY + i * (ph + 0.2);
       card(slide, pres, px, py, pw, ph, i === 0 ? t.goodTint : t.tint);
-      if (p.label) txt(slide, p.label, { x: px + 0.3, y: py + 0.2, w: pw - 0.6, h: 0.4, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: i === 0 ? t.good : t.primary });
+      if (p.label) txt(slide, p.label, { x: px + 0.3, y: py + 0.2, w: pw - 0.6, h: 0.4, fontFace: FONTS.body, fontSize: 14, bold: true, color: i === 0 ? t.good : t.primary });
       // Matn overflow'ni oldini olish: har qator max 6 so'z, max 3 qator
       const rawLines = (p.lines || []).slice(0, 3).map(l => {
         const words = String(l).split(/\s+/).filter(Boolean);
         return words.length > 8 ? words.slice(0, 8).join(" ") + "…" : words.join(" ");
       });
       const lines = rawLines.map((l, j, arr) => ({ text: l, options: { bold: true, breakLine: j < arr.length - 1, color: t.ink } }));
-      txt(slide, lines, { x: px + 0.3, y: py + 0.65, w: pw - 0.6, h: ph - 0.8, fontFace: FONTS.body, fontSize: 13, lineSpacingMultiple: 1.2, valign: "top" });
+      txt(slide, lines, { x: px + 0.3, y: py + 0.65, w: pw - 0.6, h: ph - 0.8, fontFace: FONTS.body, fontSize: 15.5, lineSpacingMultiple: 1.2, valign: "top" });
     });
   }
 }
@@ -573,17 +612,19 @@ function conclusion(pres, slide, d, ctx) {
       x: MX, y: 1.72, w: W - MX * 2, h: 2.4,
       rectRadius: 0.14, fill: { color: "FFFFFF", transparency: 85 },
     });
-    txt(slide, summary, {
+    txtGrow(slide, summary, {
       x: MX + 0.3, y: 1.8, w: W - MX * 2 - 0.6, h: 2.25,
-      fontFace: FONTS.body, fontSize: 15, color: t.card,
-      valign: "middle", align: "left", lineSpacingMultiple: 1.5, wrap: true,
-    });
+      fontFace: FONTS.body, fontSize: 16, color: t.card,
+      valign: "middle", align: "left", lineSpacingMultiple: 1.35, wrap: true,
+    }, 19);
   }
 
   // Pastda: 4 ta asosiy natija (kichik qatorlar)
   const points = d.points || d.items || [];
   const show = points.slice(0, 4);
   const colW = (W - MX * 2 - 0.3) / 2;
+  const ptText = (it) => (typeof it === "string" ? it : (it.text || ""));
+  const pfs = groupFs(show.map((it) => ({ text: ptText(it), w: colW - 1.05, h: 0.92 })), { fontFace: FONTS.body, lineSpacingMultiple: 1.08 }, [14.5, 17]);
   show.forEach((it, i) => {
     const col = i % 2;
     const row = Math.floor(i / 2);
@@ -595,7 +636,7 @@ function conclusion(pres, slide, d, ctx) {
     chip(slide, pres, ctx, x + 0.2, y + 0.2, 0.52, icon, t.card, t.secondary, true);
     txtFit(slide, text, {
       x: x + 0.88, y, w: colW - 1.05, h: 0.92,
-      fontFace: FONTS.body, fontSize: 13, color: t.card, valign: "middle", lineSpacingMultiple: 1.08,
+      fontFace: FONTS.body, fontSize: pfs, color: t.card, valign: "middle", lineSpacingMultiple: 1.08,
     });
   });
 }
@@ -618,18 +659,20 @@ function references(pres, slide, d, ctx) {
 
   function col(items, x, startIdx) {
     card(slide, pres, x, 1.75, colW, blockH, t.card);
-    const rh = Math.min(0.55, (blockH - 0.5) / Math.max(items.length, 1));
+    // Manbalar kartani to'ldiradi: qator balandligi va yozuv bo'sh joyga qarab kattalashadi
+    const rh = Math.min(1.1, (blockH - 0.4) / Math.max(items.length, 1));
+    const rfs = groupFs(items.map((r) => ({ text: r, w: colW - 1.0, h: rh - 0.04 })), { fontFace: FONTS.body }, [13.5, 17]);
     let ry = 1.95;
     items.forEach((r, i) => {
-      txt(slide, `${startIdx + i}.`, { x: x + 0.28, y: ry, w: 0.5, h: rh, fontFace: FONTS.body, fontSize: 12, bold: true, color: t.secondary, valign: "top" });
-      txt(slide, r, { x: x + 0.72, y: ry, w: colW - 1.0, h: rh, fontFace: FONTS.body, fontSize: 11.5, color: t.ink, lineSpacingMultiple: 1.0, valign: "top" });
+      txt(slide, `${startIdx + i}.`, { x: x + 0.28, y: ry, w: 0.5, h: rh, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: t.secondary, valign: "top" });
+      txt(slide, r, { x: x + 0.72, y: ry, w: colW - 1.0, h: rh, fontFace: FONTS.body, fontSize: rfs, color: t.ink, lineSpacingMultiple: 1.0, valign: "top" });
       ry += rh;
     });
   }
   col(left, MX, 1);
   if (twoCol) col(right, W - MX - colW, half + 1);
 
-  if (d.note) txt(slide, d.note, { x: MX, y: 5.35, w: W - MX * 2, h: 0.4, fontFace: FONTS.body, fontSize: 12, italic: true, color: t.mute, align: "center" });
+  if (d.note) txt(slide, d.note, { x: MX, y: 5.35, w: W - MX * 2, h: 0.4, fontFace: FONTS.body, fontSize: 13, italic: true, color: t.mute, align: "center" });
 
   slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: MX, y: 5.85, w: W - MX * 2, h: 1.1, rectRadius: 0.14, fill: { color: t.primary }, shadow: liftShadow() });
   txt(slide, d.thanks || "E'tiboringiz uchun rahmat!", { x: MX, y: 5.85, w: W - MX * 2, h: 1.1, fontFace: FONTS.head, fontSize: 27, bold: true, color: t.card, align: "center", valign: "middle" });
@@ -643,7 +686,7 @@ function agenda(pres, slide, d, ctx) {
   lightBg(slide, t);
   header(pres, slide, ctx, d.number, d.title || "Reja", d.icon || "list");
 
-  if (d.intro) txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.5, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, valign: "top" });
+  if (d.intro) txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.5, fontFace: FONTS.body, fontSize: FS.intro[0], color: t.ink, valign: "top" });
   const top = d.intro ? 2.35 : 1.85;
 
   // Rejada barcha mazmunli slaydlar ko'rsatiladi (avval faqat 7 tasi chiqardi).
@@ -672,10 +715,10 @@ function agenda(pres, slide, d, ctx) {
       const padV = 0.14;
       const titleH = (rowH - padV * 2) * 0.52;
       const descH = (rowH - padV * 2) * 0.48;
-      txtFit(slide, it.title || "", { x: tx, y: y + padV, w: tw, h: titleH, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, valign: "middle" });
-      txtFit(slide, it.desc, { x: tx, y: y + padV + titleH, w: tw, h: descH, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, valign: "middle" });
+      txtFit(slide, it.title || "", { x: tx, y: y + padV, w: tw, h: titleH, fontFace: FONTS.body, fontSize: 16, bold: true, color: t.ink, valign: "middle" });
+      txtFit(slide, it.desc, { x: tx, y: y + padV + titleH, w: tw, h: descH, fontFace: FONTS.body, fontSize: 13, color: t.mute, valign: "middle" });
     } else {
-      txtFit(slide, it.title || "", { x: tx, y, w: tw, h: rowH, fontFace: FONTS.body, fontSize: 15.5, bold: true, color: t.ink, valign: "middle" });
+      txtFit(slide, it.title || "", { x: tx, y, w: tw, h: rowH, fontFace: FONTS.body, fontSize: rowH >= 0.8 ? 18 : 16.5, bold: true, color: t.ink, valign: "middle" });
     }
   });
 }

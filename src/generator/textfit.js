@@ -63,7 +63,7 @@ function fits(text, fontSize, box, opts) {
 // Qutiga sig'adigan shrift o'lchami. minSize'dan pastga tushmaydi.
 function fitFontSize(text, box, opts) {
   const start = opts.fontSize || 14;
-  const minSize = Math.min(start, Math.max(9, opts.minFontSize || Math.round(start * 0.6)));
+  const minSize = Math.min(start, Math.max(10, opts.minFontSize || Math.round(start * 0.7)));
   let size = start;
   while (size > minSize && !fits(text, size, box, opts)) size -= 0.5;
   return { size, ok: fits(text, size, box, opts) };
@@ -119,4 +119,36 @@ function fitText(content, opts) {
   return { content, opts };
 }
 
-module.exports = { fitText, fitFontSize, countLines, fits };
+// Bo'sh joy ko'p bo'lsa shriftni kattalashtirish: [base, max] oralig'ida sig'adigan
+// eng katta o'lcham. Matn base'da ham sig'masa — base qaytadi (keyin fitText kichraytiradi).
+function growFontSize(text, box, opts, base, max) {
+  let size = base;
+  if (!String(text || "").trim()) return base;
+  if (!fits(text, base, box, opts)) {
+    // base'da sig'masa — kichraytirilgan o'lcham (guruhdagi boshqa kartalar ham shu o'lchamni oladi)
+    return fitFontSize(text, box, Object.assign({}, opts, { fontSize: base })).size;
+  }
+  while (size + 0.5 <= max && fits(text, size + 0.5, box, opts)) size += 0.5;
+  return size;
+}
+
+// Bir slayddagi bir xil turdagi matnlar (masalan barcha kartalar izohi) uchun
+// UMUMIY o'lcham: hammasiga sig'adigan eng katta o'lcham — kartalar bir xil ko'rinadi
+// va matn kartani to'ldiradi (yarim bo'sh kartalar qolmaydi).
+// list: [{ text, w, h }], opts: fontFace/bold/lineSpacingMultiple.
+function groupFontSize(list, opts, base, max) {
+  let size = max;
+  let any = false;
+  for (const it of list) {
+    const text = String(it.text || "");
+    if (!text.trim()) continue;
+    any = true;
+    const o = Object.assign({}, opts);
+    size = Math.min(size, growFontSize(text, { w: it.w, h: it.h }, o, base, max));
+  }
+  // Bitta juda uzun matn tufayli butun guruh mayda bo'lib ketmasin:
+  // guruh base'dan ko'pi bilan 1.5 pt kichrayadi, qolganini o'sha matn o'zi kichrayib oladi.
+  return any ? Math.max(size, base - 1.5) : base;
+}
+
+module.exports = { fitText, fitFontSize, countLines, fits, growFontSize, groupFontSize };
