@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { fmt, dateText, statusTone } from "../format.js";
 import { notify, showAlert } from "../tg.js";
 
-export default function Orders() {
+export default function Orders({ open }) {
   const [data, setData] = useState(null);
   const [page, setPage] = useState(0);
   const [error, setError] = useState(false);
@@ -37,7 +37,7 @@ export default function Orders() {
       {data.total === 0 && <p className="hint">Sizda hali buyurtmalar yo'q.</p>}
       <div className="orders">
         {data.items.map((o) => (
-          <div className="order" key={o.id}>
+          <div className="order tappable" key={o.id} onClick={() => open(o.id)}>
             <div className="order-top">
               <span className="order-title">{o.workType === "mustaqil" ? "📝" : "🎨"} #{o.id}</span>
               <span className={"status " + statusTone(o.status)}>{o.statusLabel}</span>
@@ -48,8 +48,10 @@ export default function Orders() {
               {o.amount ? " · " + fmt(o.amount) + " " + o.currency : ""}
               {o.createdAt ? " · " + dateText(o.createdAt) : ""}
             </div>
+            {o.status === "awaiting_payment" && <div className="order-action">To'lash yoki chek yuklash ›</div>}
+            {(o.status === "generating" || o.status === "paid") && <div className="order-action">{o.progress ? o.progress.percent + "% · " : ""}Jarayonni ko'rish ›</div>}
             {o.hasFile && (
-              <button className="btn small" disabled={sending === o.id} onClick={() => send(o)}>
+              <button className="btn small" disabled={sending === o.id} onClick={(e) => { e.stopPropagation(); send(o); }}>
                 {sending === o.id ? "Yuborilmoqda..." : "📥 Chatga yuborish"}
               </button>
             )}

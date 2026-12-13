@@ -1,17 +1,14 @@
 import React from "react";
 import { fmt } from "../format.js";
-import { openTelegram, haptic } from "../tg.js";
+import { haptic } from "../tg.js";
 
-export default function Home({ me, go }) {
+export default function Home({ me, go, newOrder }) {
   const p = me.prices;
   const cur = p.currency;
   const name = me.user.firstName || "do'st";
   const missing = me.profileFields.filter((f) => !me.profile[f.key]).length;
 
-  const orderInBot = () => {
-    haptic();
-    if (me.botUsername) openTelegram("https://t.me/" + me.botUsername);
-  };
+  const start = (workType) => { haptic(); newOrder(workType); };
 
   return (
     <div className="screen">
@@ -22,20 +19,20 @@ export default function Home({ me, go }) {
       </header>
 
       <div className="cards">
-        <button className="service" onClick={orderInBot}>
+        <button className="service" onClick={() => start("taqdimot")}>
           <span className="service-icon">🎨</span>
           <span className="service-title">Taqdimot</span>
           <span className="service-sub">{me.limits.minSlides}–{me.limits.maxSlides} slayd</span>
           <span className="service-price">{me.isFree ? "Bepul" : fmt(p.perSlide) + " " + cur + " / slayd"}</span>
         </button>
-        <button className="service" onClick={orderInBot}>
+        <button className="service" onClick={() => start("mustaqil")}>
           <span className="service-icon">📝</span>
           <span className="service-title">Mustaqil ish</span>
           <span className="service-sub">{me.limits.minPages}–{me.limits.maxPages} sahifa, GOST</span>
           <span className="service-price">{me.isFree ? "Bepul" : fmt(p.perPage) + " " + cur + " / sahifa"}</span>
         </button>
       </div>
-      <p className="note">Hozircha buyurtma bot chatida beriladi. Kartani bossangiz, bot ochiladi.</p>
+      <p className="note">Kartani bosing: mavzu, hajm, til va to'lov shu yerning o'zida. Tayyor fayl bot chatiga keladi.</p>
 
       {missing > 0 && (
         <button className="banner" onClick={() => go("profile")}>
