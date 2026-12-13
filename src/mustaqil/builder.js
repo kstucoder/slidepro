@@ -8,9 +8,10 @@ const {
   Table, TableRow, TableCell, AlignmentType, PageBreak,
   Header, Footer, PageNumber, convertMillimetersToTwip,
   WidthType, BorderStyle, TableLayoutType, VerticalAlign,
-  NumberFormat, SectionType, UnderlineType,
+  NumberFormat, SectionType, UnderlineType, TabStopType, Tab,
 } = require("docx");
 const { labelsFor } = require("./labels");
+const { latexToMath } = require("./omml");
 
 const mm = (n) => Math.round(n * 56.692);
 
@@ -100,7 +101,18 @@ function latexToUnicode(s) {
   return t.replace(/\s+/g," ").trim();
 }
 
+// AI izohidagi eski raqamni olib tashlash: "3-rasm. X" → "X" (raqamni builder qo'yadi)
+function cleanCaption(text) {
+  return String(text || "")
+    .replace(/^\s*(?:\d+\s*[-–]?\s*(?:rasm|jadval|chizma|grafik)|(?:rasm|jadval|рисунок|таблица|figure|table|fig\.)\s*\d+)\s*[.:–-]?\s*/i, "")
+    .trim();
+}
+
 // "1-bob." kabi prefikslarni olib tashlash
+function stripNumber(t) {
+  return String(t || "").replace(/^\s*\d+(\.\d+)*\.?\s+/, "").trim();
+}
+
 function stripBob(title) {
   return String(title || "").replace(/^\d+[\s-]*bob[\s.]*[-.\s]*/i, "").trim();
 }
@@ -150,6 +162,7 @@ function pageBreakPara() {
 
 function heading1(text) {
   return new Paragraph({
+    heading: HeadingLevel.HEADING_1,
     children: [new TextRun({ text: stripBob(text).toUpperCase(), font: FONT, size: FONT_SIZE, bold: true, color: BLACK })],
     spacing: { ...LINE_SPACING, before: mm(4), after: mm(2) },
     alignment: AlignmentType.CENTER,
@@ -159,6 +172,7 @@ function heading1(text) {
 
 function heading2(text) {
   return new Paragraph({
+    heading: HeadingLevel.HEADING_2,
     children: [new TextRun({ text: stripBob(text), font: FONT, size: FONT_SIZE, bold: true, color: BLACK })],
     spacing: { ...LINE_SPACING, before: mm(3), after: mm(2) },
     alignment: AlignmentType.LEFT,
@@ -166,8 +180,9 @@ function heading2(text) {
   });
 }
 
-function captionPara(text) {
+function captionPara(text, keepNext = false) {
   return new Paragraph({
+    keepNext,
     children: [new TextRun({ text, font: FONT, size: SMALL_SIZE, italics: true, color: BLACK })],
     spacing: { line: 240, before: mm(1), after: mm(2) },
     alignment: AlignmentType.CENTER,
@@ -184,10 +199,42 @@ function imageBlock(media, caption) {
   nodes.push(new Paragraph({
     children: [new ImageRun({ data: buf, transformation: { width: w, height: h }, type: "png" })],
     spacing: { before: mm(3), after: mm(1) },
+    keepNext: !!caption,   // rasm va uning nomi bir betda qolsin
     alignment: AlignmentType.CENTER,
     indent: undefined,
   }));
   if (caption) nodes.push(captionPara(caption));
+  return nodes;
+}
+
+// ─── formula bloki (Word'ning o'z tenglamasi, OMML) ─────────
+// GOST: formula markazda, raqami o'ng chetda qavs ichida: (3)
+const TEXT_WIDTH = mm(210 - 30 - 15);
+function formulaBlock(item, L) {
+  let res;
+  try {
+    res = latexToMath(item.latex || item.display_text || "");
+  } catch (e) {
+    return null; // tuzilma xatosi — chaqiruvchi zaxira yo'lga o'tadi
+  }
+  if (res.warnings.length) console.warn(`[mustaqil] formula #${item.number}: ${res.warnings.join("; ")}`);
+  const nodes = [];
+  res.maths.forEach((m, i) => {
+    const last = i === res.maths.length - 1;
+    const children = [new TextRun({ children: [new Tab()] }), m];
+    if (last && item.number) {
+      children.push(new TextRun({ children: [new Tab(), `(${item.number})`], font: FONT, size: FONT_SIZE, color: BLACK }));
+    }
+    nodes.push(new Paragraph({
+      children,
+      tabStops: [
+        { type: TabStopType.CENTER, position: Math.round(TEXT_WIDTH / 2) },
+        { type: TabStopType.RIGHT, position: TEXT_WIDTH },
+      ],
+      spacing: { ...LINE_SPACING, before: i === 0 ? mm(2) : 0, after: last ? mm(2) : 0 },
+      indent: undefined,
+    }));
+  });
   return nodes;
 }
 
@@ -198,7 +245,7 @@ function tableBlock(data, caption) {
   // Jadval bo'sh bo'lsa — umuman chiqarmaymiz
   if (headers.length === 0 && rows.length === 0) return [];
   const nodes = [];
-  if (caption) nodes.push(captionPara(caption));
+  if (caption) nodes.push(captionPara(caption, true));   // jadval nomi jadval bilan bir betda
   const headerRow = new TableRow({
     tableHeader: true,
     children: headers.map((h) => new TableCell({
@@ -330,19 +377,8 @@ function buildReja(chapters, meta, L = labelsFor(meta && meta.language)) {
     } else if (ch.id === "conclusion") {
       list.push({ num: String(mainNum++), text: title || L.conclusion, level: 1 });
     } else {
-      // asosiy bo'lim
+      // asosiy bo'lim — rejada faqat asosiy bandlar, ichki bo'limlarsiz
       list.push({ num: String(mainNum), text: title, level: 1 });
-      // kichik bo'limlar
-      if (ch.sections && ch.sections.length) {
-        ch.sections.forEach((s, si) => {
-          list.push({ num: `${mainNum}.${si + 1}`, text: stripBob(s.title || ""), level: 2 });
-        });
-      } else if (ch.content) {
-        // contentdan headinglarni topamiz
-        ch.content.filter(c => c.type === "heading" && c.level === 2).forEach((h, hi) => {
-          list.push({ num: `${mainNum}.${hi + 1}`, text: stripBob(h.text || ""), level: 2 });
-        });
-      }
       mainNum++;
     }
   });
@@ -387,6 +423,11 @@ function buildChapterContent(chapter, pngCache, isFirst, L = labelsFor()) {
         nodes.push(item.level === 2 ? heading2(item.text || "") : heading1(item.text || ""));
         break;
       case "formula": {
+        const omml = formulaBlock(item, L);
+        if (omml) {
+          nodes.push(...omml);
+          break;
+        }
         const media = pngCache && pngCache.get("f_" + item.number);
         if (media) {
           nodes.push(...imageBlock(media,
@@ -401,20 +442,23 @@ function buildChapterContent(chapter, pngCache, isFirst, L = labelsFor()) {
         }
         break;
       }
-      case "chart": {
-        const media = pngCache && pngCache.get("c_" + item.number);
+      case "chart":
+      case "diagram": {
+        const key = (item.type === "chart" ? "c_" : "d_") + item.number;
+        const media = pngCache && pngCache.get(key);
+        const capText = L.figure(item.number || "", cleanCaption(item.title || item.caption || ""));
         if (media) {
-          nodes.push(...imageBlock(media, item.caption || L.figure(item.number || "", item.title || "")));
-        } else {
+          nodes.push(...imageBlock(media, capText));
+        } else if (item.type === "chart") {
           // Render qilinmagan bo'lsa — ma'lumotni matn ko'rinishida ko'rsatamiz,
           // hech bo'lmaganda grafik ma'lumoti hujjatda yo'qolmaydi
           console.warn(`[mustaqil] chart #${item.number} render qilinmagan — matn ko'rinishida chiqariladi`);
           const labels = Array.isArray(item.labels) ? item.labels : [];
           const values = Array.isArray(item.values) ? item.values : [];
           const dataStr = labels.map((l, i) => `${l}: ${values[i] != null ? values[i] : "?"}`).join("; ");
-          nodes.push(captionPara(item.caption || L.figure(item.number || "", item.title || "")));
+          nodes.push(captionPara(capText));
           nodes.push(new Paragraph({
-            children: [new TextRun({ text: `[${L.chartText}: ${item.title || ""} — ${dataStr}]`, font: FONT, size: FONT_SIZE, italics: true, color: BLACK })],
+            children: [new TextRun({ text: `[${L.chartText}: ${dataStr}]`, font: FONT, size: FONT_SIZE, italics: true, color: BLACK })],
             spacing: { ...LINE_SPACING, before: mm(2), after: mm(2) },
             alignment: AlignmentType.CENTER, indent: undefined,
           }));
@@ -422,7 +466,7 @@ function buildChapterContent(chapter, pngCache, isFirst, L = labelsFor()) {
         break;
       }
       case "table":
-        nodes.push(...tableBlock(item, item.caption || L.table(item.number || "", item.title || "")));
+        nodes.push(...tableBlock(item, L.table(item.number || "", cleanCaption(item.title || item.caption || ""))));
         break;
     }
   });
@@ -440,7 +484,7 @@ function buildReferences(refs = [], L = labelsFor()) {
     nodes.push(new Paragraph({
       children: [
         new TextRun({ text: `${i + 1}. `, font: FONT, size: FONT_SIZE, bold: true, color: BLACK }),
-        new TextRun({ text: cleanInlineLatex(ref), font: FONT, size: FONT_SIZE, color: BLACK }),
+        new TextRun({ text: cleanInlineLatex(String(ref).replace(/^\s*\[?\d+[\].)]\s*/, "")), font: FONT, size: FONT_SIZE, color: BLACK }),
       ],
       alignment: AlignmentType.JUSTIFIED,
       spacing: { ...LINE_SPACING, before: mm(1) },
@@ -513,4 +557,4 @@ async function buildDocument(fullSpec, pngCache) {
   return Packer.toBuffer(doc);
 }
 
-module.exports = { buildDocument, buildCoverPage, buildReja, buildReferences };
+module.exports = { buildDocument, buildCoverPage, buildReja, buildReferences, formulaBlock, cleanCaption };
