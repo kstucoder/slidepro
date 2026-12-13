@@ -9,6 +9,10 @@
 
 const crypto = require("crypto");
 
+// Fayl tuzilishi o'zgarganda shu raqam oshiriladi: eski versiyada yaratilgan
+// (masalan, adabiyotlari "[object Object]" bo'lib chiqqan) fayllar qayta yuborilmaydi.
+const GEN_VERSION = "g2";
+
 const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 
 // Titul maydonlari bo'sh bo'lsa kalit avvalgidek qoladi (eski kesh yozuvlari ishlayveradi)
@@ -30,7 +34,7 @@ function cacheKey(order) {
   const who = crypto.createHash("md5")
     .update(JSON.stringify(whoFields(order)))
     .digest("hex").slice(0, 10);
-  return `${wt}|${topic}|${count}|${contentHash}|${who}`;
+  return `${wt}|${topic}|${count}|${contentHash}|${who}|${GEN_VERSION}`;
 }
 
-module.exports = { cacheKey };
+module.exports = { cacheKey, GEN_VERSION };
