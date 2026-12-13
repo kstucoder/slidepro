@@ -377,16 +377,8 @@ function buildReja(chapters, meta, L = labelsFor(meta && meta.language)) {
     } else if (ch.id === "conclusion") {
       list.push({ num: String(mainNum++), text: title || L.conclusion, level: 1 });
     } else {
-      // asosiy bo'lim
+      // asosiy bo'lim — rejada faqat asosiy bandlar, ichki bo'limlarsiz
       list.push({ num: String(mainNum), text: title, level: 1 });
-      // kichik bo'limlar
-      // Rejada matndagi haqiqiy kichik bo'limlar (bo'lmasa outline'dagilar);
-      // sarlavhadagi "1.1." kabi raqam olib tashlanadi — raqamni reja o'zi qo'yadi
-      const heads = (ch.content || []).filter(c => c.type === "heading" && c.level === 2).map(h => h.text);
-      const subs = heads.length ? heads : (ch.sections || []).map(s => s.title);
-      subs.forEach((t, si) => {
-        list.push({ num: `${mainNum}.${si + 1}`, text: stripNumber(stripBob(t || "")), level: 2 });
-      });
       mainNum++;
     }
   });
