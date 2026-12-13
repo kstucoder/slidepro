@@ -79,6 +79,17 @@ Imzo: `X-Inpay-Signature: t=...,v1=HMAC_SHA256(sir, t + "." + tana)`. Eng kam su
 
 Admin istalgan vaqtda botdagi 🛠 Admin panel orqali har bir to'lov usulini yoqib/o'chirib qo'yishi mumkin.
 
+## Telegram Mini App (ilova)
+
+Bot bilan bir serverda va bir bazada ishlaydi: `/api` (JSON) va `/app` (ilova sahifasi) yo'llari bot jarayonining ichida.
+
+- **Kirish.** Ilova har so'rovda `Authorization: tma <initData>` yuboradi; server imzoni bot tokeni bilan tekshiradi (`src/webapp/auth.js`), 24 soatdan eski imzo rad etiladi. Admin huquqi faqat serverda aniqlanadi.
+- **Ekranlar (1-bosqich).** Bosh, Buyurtmalarim ("Chatga yuborish" bilan), Ma'lumotlarim (titul ma'lumotlari, bot bilan umumiy), Yana: Narxlar, Yordam, Aloqa. Buyurtma berish hozircha bot chatida.
+- **Kod.** Ilova `webapp/` papkasida (React + Vite). `Dockerfile` uni yig'adi, Express `webapp/dist` ni `/app` dan beradi. Bot va API umumiy mantiqni `src/services/` dan oladi.
+- **Yoqish.** `PUBLIC_URL` berilsa, "📱 Ilova" tugmasi paydo bo'ladi. `WEBAPP_PUBLIC=true` bo'lmaguncha tugma faqat adminlarga ko'rinadi (sinov davri); `true` qilinsa hamma foydalanuvchiga.
+- **BotFather (ixtiyoriy).** /mybots → bot → Bot Settings → Configure Mini App → URL: `<PUBLIC_URL>/app`. Shunda `t.me/<bot>?startapp` havolasi ishlaydi.
+- **Mahalliy ishlab chiqish.** `cd webapp && npm install && npm run dev` (API `localhost:3000` ga yo'naltiriladi; initData faqat Telegram ichida bo'ladi).
+
 ## Ishonchlilik
 
 - **Qotib qolgan buyurtmalar.** Bot qayta ishga tushganda to'langan, lekin tayyor bo'lmagan buyurtmalarni o'zi qayta tayyorlaydi. Ikki urinishdan keyin ham bo'lmasa, buyurtma "xato" bo'ladi va adminlarga "🔁 Qayta urinish" tugmasi bilan xabar boradi.
