@@ -58,7 +58,7 @@ async function buildPresentation(spec, outFile) {
 
 // mavzu (+ ixtiyoriy kontent) -> 2-bosqichli PARALLEL LLM -> spec -> .pptx
 // Pass1: outline (aniq N slayd), Pass2: har slayd parallel to'liq kontent
-async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, llm, outFile }) {
+async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, llm, outFile, onProgress }) {
   const L = labels(language);
   const { spec, usedProvider } = await generateSpecParallel({
     topic, slides, sourceContent, language, studentName, studentGroup,
@@ -67,6 +67,7 @@ async function generatePresentation({ topic, slides, sourceContent, extra, palet
     anthropicModel: (llm && llm.anthropicModel) || process.env.MODEL || "claude-sonnet-4-6",
     openaiKey: llm && llm.openaiKey,
     openaiModel: (llm && llm.openaiModel) || process.env.OPENAI_MODEL || "gpt-4o",
+    onProgress,
   });
 
   // Tuzilma kafolati: titul + reja + xulosa + adabiyotlar qo'shiladi
@@ -89,6 +90,7 @@ async function generatePresentation({ topic, slides, sourceContent, extra, palet
     }
   }
 
+  if (onProgress) { try { await onProgress(90, "PowerPoint fayli yig'ilmoqda..."); } catch (_) {} }
   await buildPresentation(spec, outFile);
   return { outFile, slideCount: spec.slides.length, palette: spec.palette || "ocean", usedProvider };
 }
