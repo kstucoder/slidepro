@@ -39,29 +39,13 @@ const config = {
     currency: process.env.CURRENCY || "so'm",
     card_number: process.env.CARD_NUMBER || "8600 0000 0000 0000",
     card_holder: process.env.CARD_HOLDER || "F.I.SH",
-    manual_enabled: process.env.MANUAL_ENABLED !== "false" ? "1" : "0",
-    click_enabled: process.env.CLICK_ENABLED === "true" ? "1" : "0",
-    payme_enabled: process.env.PAYME_ENABLED === "true" ? "1" : "0",
+    // Karta orqali (chek bilan) to'lov sukut bo'yicha o'chiq; admin paneldan yoqiladi
+    manual_enabled: process.env.MANUAL_ENABLED === "true" ? "1" : "0",
     inpay_enabled: process.env.INPAY_ENABLED === "true" ? "1" : "0",
     // LLM provayder: "anthropic" | "openai" | "both"
     llm_provider: (["anthropic","openai","both"].includes(process.env.LLM_PROVIDER) ? process.env.LLM_PROVIDER : "anthropic"),
     // Mustaqil ish uchun alohida LLM (bo'sh = taqdimot bilan bir xil)
     mustaqil_llm_provider: process.env.MUSTAQIL_LLM_PROVIDER || "",
-  },
-
-  // Click merchant (avtomatik to'lov)
-  click: {
-    serviceId: process.env.CLICK_SERVICE_ID || "",
-    merchantId: process.env.CLICK_MERCHANT_ID || "",
-    secretKey: process.env.CLICK_SECRET_KEY || "",
-    merchantUserId: process.env.CLICK_MERCHANT_USER_ID || "",
-  },
-
-  // Payme merchant (avtomatik to'lov)
-  payme: {
-    merchantId: process.env.PAYME_MERCHANT_ID || "",
-    key: process.env.PAYME_KEY || "", // kassa kaliti (Basic auth uchun)
-    checkoutUrl: process.env.PAYME_CHECKOUT_URL || "https://checkout.paycom.uz",
   },
 
   // inPAY (API v2, https://inpay.uz/api/v2/). Kalitlar faqat Railway Variables'da.
