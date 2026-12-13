@@ -37,3 +37,8 @@ test("titul ma'lumotlari: boshqa universitet yoki o'qituvchi boshqa kalit, bo'sh
   assert.notEqual(cacheKey(withUni), cacheKey({ ...withUni, teacher: "Rahimov B." }));
   assert.notEqual(cacheKey(withUni), cacheKey({ ...withUni, city: "Toshkent" }));
 });
+
+test("kalitda fayl versiyasi bor: eski (buzuq) fayllar keshdan qayta yuborilmaydi", () => {
+  const { GEN_VERSION } = require("../src/payments/cache-key");
+  assert.ok(cacheKey(base).endsWith("|" + GEN_VERSION));
+});

@@ -205,8 +205,9 @@ function chapterSystemPrompt() {
 
 function chapterUserPrompt({ chapter, outline, language, sourceContent, chapterIndex, totalChapters, usedFormulas = [], usedCharts = [] }) {
   const refs = Array.isArray(outline.references) ? outline.references : [];
+  const { formatReference } = require("./finalize"); // finalize prompt.js'ni talab qiladi — shu sabab ichkarida
   const refList = refs.length
-    ? `\nADABIYOTLAR RO'YXATI (matnda shu raqamlar bilan havola qil):\n${refs.map((r, i) => `  [${i + 1}] ${String(r).replace(/^\s*\[?\d+[\].)]\s*/, "")}`).join("\n")}`
+    ? `\nADABIYOTLAR RO'YXATI (matnda shu raqamlar bilan havola qil):\n${refs.map((r, i) => `  [${i + 1}] ${formatReference(r).replace(/^\s*\[?\d+[\].)]\s*/, "")}`).join("\n")}`
     : "";
   const diagramCount = Number(chapter.diagram_count) || 0;
   const lang = language || "o'zbek";

@@ -386,34 +386,72 @@ function ensureMainChapters(outline, min = 3) {
 }
 
 // AI ba'zan adabiyotni obyekt ko'rinishida beradi ("[object Object]" chiqmasin)
+// Muallif obyekt bo'lib kelsa ({family, given} / {last, first} / {name}) — matnga aylantiradi
+function personName(a) {
+  if (a == null) return "";
+  if (typeof a !== "object") return String(a).trim();
+  if (typeof a.name === "string" && a.name.trim()) return a.name.trim();
+  const last = a.family || a.last || a.lastName || a.surname || a.familiya || "";
+  const first = a.given || a.first || a.firstName || a.ism || a.initials || "";
+  return [last, first].filter(Boolean).join(", ").trim();
+}
+
+function textOf(v) {
+  if (v == null) return "";
+  if (Array.isArray(v)) return v.map(textOf).filter(Boolean).join(", ");
+  if (typeof v === "object") return personName(v) || Object.values(v).filter((x) => typeof x === "string" || typeof x === "number").join(" ");
+  return String(v).trim();
+}
+
 function formatReference(r) {
   if (r == null) return "";
-  if (typeof r === "string") return r.trim();
+  if (typeof r === "string") {
+    const t = r.trim();
+    // AI ba'zan manbani JSON matn ko'rinishida qaytaradi
+    if (/^\{[\s\S]*\}$/.test(t)) {
+      try { const o = JSON.parse(t); if (o && typeof o === "object") return formatReference(o); } catch (_) {}
+    }
+    return t.replace(/\[object Object\]/g, "").replace(/\s{2,}/g, " ").trim();
+  }
   if (typeof r !== "object") return String(r).trim();
   if (typeof r.text === "string" && r.text.trim()) return r.text.trim();
   if (typeof r.citation === "string" && r.citation.trim()) return r.citation.trim();
-  const list = (v) => Array.isArray(v) ? v.filter(Boolean).map(String).join(", ") : (v ? String(v) : "");
-  const authors = list(r.authors || r.author || r.muallif || r.mualliflar);
-  const year = r.year || r.yil || r.date || "";
-  const title = r.title || r.nomi || r.name || "";
-  const src = r.journal || r.publisher || r.source || r.nashriyot || r.container || "";
-  const vol = r.volume ? String(r.volume) + (r.issue ? `(${r.issue})` : "") : "";
-  const pages = r.pages || "";
-  const link = r.doi ? (String(r.doi).startsWith("http") ? r.doi : `https://doi.org/${r.doi}`) : (r.url || "");
+  const authors = textOf(r.authors || r.author || r.muallif || r.mualliflar);
+  const year = textOf(r.year || r.yil || r.date);
+  const title = textOf(r.title || r.nomi || r.name);
+  const src = textOf(r.journal || r.publisher || r.source || r.nashriyot || r.container);
+  const vol = r.volume ? textOf(r.volume) + (r.issue ? `(${textOf(r.issue)})` : "") : "";
+  const pages = textOf(r.pages);
+  const doi = textOf(r.doi);
+  const link = doi ? (doi.startsWith("http") ? doi : `https://doi.org/${doi}`) : textOf(r.url);
   let out = "";
   if (authors) out += authors.replace(/\.?$/, ".") + " ";
   if (year) out += `(${year}). `;
-  if (title) out += String(title).replace(/\.?$/, ".") + " ";
+  if (title) out += title.replace(/\.?$/, ".") + " ";
   if (src) out += [src, vol, pages].filter(Boolean).join(", ") + ". ";
   if (link) out += link;
   out = out.trim();
   if (out) return out;
-  const vals = Object.values(r).filter((v) => typeof v === "string" || typeof v === "number");
-  return vals.join(". ").trim();
+  return textOf(Object.values(r)).trim();
+}
+
+// Bir xil manbani ikki marta yozmaslik (kichik-katta harf, tinish belgilari farqi hisobga olinmaydi)
+function dedupeReferences(refs) {
+  const seen = new Set();
+  const out = [];
+  for (const r of refs || []) {
+    const t = String(r || "").trim();
+    if (!t) continue;
+    const k = t.toLowerCase().replace(/https?:\/\/\S+/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
 }
 
 module.exports = {
-  flattenIntroConclusion, ensureMainChapters, formatReference,
+  flattenIntroConclusion, ensureMainChapters, formatReference, dedupeReferences,
   syncHeadingNumbers,
   planDrawingCount, allocateDrawings, ensureDrawings, ensureCitations, qualityPass,
   uzCyrToLat, cleanText, checkFormula, structuralDiagram, chartFromTable,
