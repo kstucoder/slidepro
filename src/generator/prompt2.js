@@ -5,6 +5,64 @@
 // Bu aniq slayd sonini VA har slaydda to'liq sifatli kontentni kafolatlaydi.
 
 const { LAYOUT_NAMES } = require("./layouts");
+const { labels } = require("./i18n");
+
+// ===================== MANBA MATNI (AI'siz tanlash) =====================
+// Uzun manbani bo'laklarga ajratamiz (paragraf/jumla bo'yicha, ~400 belgi).
+function sourceChunks(text, size) {
+  const clean = String(text || "").replace(/\r/g, "").replace(/[ \t]+/g, " ").trim();
+  if (!clean) return [];
+  const paras = clean.split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  for (const p of paras) {
+    if (p.length <= size) { out.push(p); continue; }
+    let cur = "";
+    for (const sent of p.split(/(?<=[.!?])\s+/)) {
+      if (cur && cur.length + sent.length + 1 > size) { out.push(cur); cur = ""; }
+      cur = cur ? cur + " " + sent : sent;
+    }
+    if (cur) out.push(cur);
+  }
+  return out;
+}
+
+function keyWords(s) {
+  return String(s || "").toLowerCase().replace(/[‘’ʻʼ`´]/g, "'")
+    .split(/[^a-zа-яёўқғҳ0-9']+/i).filter((w) => w.length >= 4)
+    .map((w) => w.slice(0, 6)); // o'zbekcha qo'shimchalarni taxminan kesish
+}
+
+// Outline uchun: butun manbani qamrab oluvchi qisqa ko'rinish (boshidan oxirigacha teng oraliqda).
+function sourceOverview(text, maxChars) {
+  const s = String(text || "");
+  if (s.length <= maxChars) return s;
+  const chunks = sourceChunks(s, 400);
+  const keep = Math.max(1, Math.floor(maxChars / 420));
+  const step = chunks.length / keep;
+  const picked = [];
+  for (let i = 0; i < keep && Math.floor(i * step) < chunks.length; i++) picked.push(chunks[Math.floor(i * step)]);
+  return picked.join("\n…\n").slice(0, maxChars);
+}
+
+// Har bir slayd uchun: sarlavha va tavsifiga eng mos parchalar (asl tartibda).
+function pickSourceForSlide(text, slide, maxChars) {
+  const chunks = sourceChunks(text, 400);
+  if (!chunks.length) return "";
+  if (String(text).length <= maxChars) return String(text).trim();
+  const q = new Set(keyWords((slide.title || "") + " " + (slide.brief || "")));
+  const scored = chunks.map((c, i) => {
+    let score = 0;
+    for (const w of keyWords(c)) if (q.has(w)) score++;
+    return { i, c, score };
+  }).sort((a, b) => b.score - a.score || a.i - b.i);
+  const chosen = [];
+  let len = 0;
+  for (const it of scored) {
+    if (len + it.c.length > maxChars) continue;
+    chosen.push(it); len += it.c.length + 1;
+  }
+  return chosen.sort((a, b) => a.i - b.i).map((x) => x.c).join("\n");
+}
 
 // Mazmunli (content) layoutlar — titul/reja/xulosa/adabiyotlardan tashqari
 const CONTENT_LAYOUTS = [
@@ -17,14 +75,16 @@ function outlineSystemPrompt() {
   return `Sen professional taqdimot tuzilmasini yaratuvchi mutaxassissan. FAQAT to'g'ri JSON qaytarasan — izoh, markdown, backtick yo'q.`;
 }
 
-function outlineUserPrompt({ topic, contentSlides, sourceContent }) {
+function outlineUserPrompt({ topic, contentSlides, sourceContent, language }) {
+  const L = labels(language);
   const contentNote = sourceContent
-    ? `\n\nFoydalanuvchi MANBA MATNI berdi — slaydlar shunga asoslansin:\n---\n${sourceContent.slice(0, 4000)}\n---`
+    ? `\n\nFoydalanuvchi MANBA MATNI berdi — slaydlar shunga asoslansin:\n---\n${sourceOverview(sourceContent, 5000)}\n---`
     : "";
 
   return `"${topic}" mavzusida professional taqdimot uchun tuzilma (reja) yarat.
 
 Kerak: AYNAN ${contentSlides} ta mazmunli slayd.
+Til: ${L.promptLang} — taqdimot nomi, barcha sarlavhalar va tavsiflar shu tilda bo'lsin.
 Har bir slayd uchun: sarlavha, layout turi, va qisqa mazmun tavsifi (1-2 jumla).${contentNote}
 
 Mavjud layout turlari (har biri turli vizual struktura):
@@ -60,7 +120,7 @@ QOIDALAR:
 - Mantiqiy ketma-ketlik: muammo/dolzarblik → tahlil → yechim → natija → xulosa
 - Har slayd alohida g'oyani yoritadi, takrorlanmasin
 - palette: ocean/forest/terracotta/berry/charcoal/teal dan biri (mavzuga mos)
-- references: 5-8 ta HAQIQIY, MAVJUD manba APA 7 formatida (40% o'zbek, 60% xorijiy)
+- references: ${L.refsRule}
 - Faqat JSON qaytar`;
 }
 
@@ -97,15 +157,19 @@ function layoutSchema(layout) {
   return schemas[layout] || schemas["feature-grid"];
 }
 
-function slideUserPrompt({ slide, outline, topic, language }) {
-  const lang = language || "o'zbek";
+function slideUserPrompt({ slide, outline, topic, language, sourceContent }) {
+  const lang = labels(language).promptLang;
+  const src = sourceContent ? pickSourceForSlide(sourceContent, slide, 1500) : "";
+  const srcNote = src
+    ? `\nFoydalanuvchi bergan MANBA MATNIDAN shu slaydga tegishli parchalar — faktlar, raqamlar va atamalarni SHU YERDAN ol, o'zingdan to'qima:\n---\n${src}\n---\n`
+    : "";
   return `"${topic}" taqdimoti uchun BITTA slayd kontentini to'liq yarat.
 
 Slayd: "${slide.title}" (${slide.n}-slayd)
 Layout: ${slide.layout}
 Mazmun: ${slide.brief}
 Til: ${lang}
-
+${srcNote}
 Quyidagi AYNAN shu strukturada to'liq to'ldirilgan JSON qaytar:
 ${layoutSchema(slide.layout)}
 
@@ -116,6 +180,8 @@ QOIDALAR:
 - title: "${slide.title}" ni ishlat
 - icon: faqat shu ro'yxatdan — check, bolt, star, shield, cogs, chart, target, users, globe, leaf, cloud, server, database, search, tools, lightbulb, up, warning, rocket, gauge, book, list, layers
 - Raqamlar/statistika realistik va mavzuga mos bo'lsin
+- "value" maydonlariga FAQAT qisqa son yoz (masalan "73%", "2,5", "300+"), so'z yozma — izohni "label"/"desc" ga yoz
+- Tavsiflar (desc) 12-25 so'z, qisqa va aniq
 - LaTeX yoki pastki chiziq (_) ISHLATMA
 - Faqat JSON qaytar`;
 }
@@ -133,5 +199,5 @@ function parseSlide(text) {
 module.exports = {
   outlineSystemPrompt, outlineUserPrompt, parseOutline,
   slideSystemPrompt, slideUserPrompt, parseSlide,
-  CONTENT_LAYOUTS,
+  CONTENT_LAYOUTS, sourceOverview, pickSourceForSlide, sourceChunks, layoutSchema,
 };

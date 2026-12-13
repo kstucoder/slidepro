@@ -1,4 +1,5 @@
 // src/generator/llm.js
+const { labels } = require("./i18n");
 // LLM orkestratori: admin sozlamasiga ko'ra provayderni tanlaydi.
 //   provider = "anthropic" | "openai" | "both"
 // "both" — avval Anthropic, agar xato/bo'sh bo'lsa avtomatik OpenAI'ga o'tadi (failover).
@@ -30,13 +31,15 @@ async function callOne(name, prompts, cfg) {
 
 // STRUKTURA KAFOLATI: titul(1) + reja(2) + ... + xulosa + adabiyotlar(oxirgi).
 // AI biror qismni unutsa ham, bu funksiya uni joyiga qo'yadi yoki yaratadi.
-function ensureStructure(spec, topic) {
+function ensureStructure(spec, topic, language) {
+  const L = labels(language);
   let slides = Array.isArray(spec.slides) ? spec.slides.slice() : [];
 
   // 1) TITUL — birinchi bo'lsin
   let ti = slides.findIndex((s) => s.layout === "title");
   if (ti > 0) slides.unshift(slides.splice(ti, 1)[0]);
   else if (ti === -1) slides.unshift({ layout: "title", title: topic || "Taqdimot", meta: [] });
+  slides[0].kicker = slides[0].kicker || L.kicker;
 
   // 2) ADABIYOTLAR — oxirgi bo'lsin
   let ri = slides.findIndex((s) => s.layout === "references");
@@ -47,25 +50,26 @@ function ensureStructure(spec, topic) {
   if (ri !== -1 && ri !== slides.length - 1) slides.push(slides.splice(ri, 1)[0]);
   else if (ri === -1) {
     slides.push({
-      layout: "references", title: "Foydalanilgan adabiyotlar", icon: "book",
-      items: realRefs || [
-        "Mavzu bo'yicha asosiy darslik va o'quv adabiyotlari.",
-        "Tegishli sohaviy ilmiy maqolalar va nashrlar.",
-        "Rasmiy hujjatlar, standartlar va me'yoriy manbalar.",
-        "Ishonchli internet manbalari va ochiq akademik bazalar.",
-      ],
-      note: realRefs ? null : "Manbalar ro'yxatini aniq talab asosida to'ldirish tavsiya etiladi.",
-      thanks: "E'tiboringiz uchun rahmat!",
+      layout: "references", title: L.references, icon: "book",
+      items: realRefs || L.refsFallback,
+      note: realRefs ? null : L.refsNote,
+      thanks: L.thanks,
     });
   } else if (ri !== -1 && realRefs) {
     // Mavjud references slaydiga haqiqiy adabiyotlarni qo'yamiz
     slides[slides.length - 1].items = realRefs;
     slides[slides.length - 1].note = null;
   }
+  const refSlide = slides[slides.length - 1];
+  if (refSlide && refSlide.layout === "references") {
+    refSlide.title = refSlide.title || L.references;
+    refSlide.thanks = refSlide.thanks || L.thanks;
+  }
 
-  // 3) XULOSA — adabiyotlardan oldin bo'lsin
+  // 3) XULOSA — adabiyotlardan oldin bo'lsin, sarlavhasi tanlangan tilda
   let ci = slides.findIndex((s) => s.layout === "conclusion");
   if (ci !== -1) {
+    slides[ci].title = L.conclusion;
     const refIdx = slides.findIndex((s) => s.layout === "references");
     if (ci > refIdx) {
       const [c] = slides.splice(ci, 1);
@@ -74,22 +78,31 @@ function ensureStructure(spec, topic) {
     }
   }
 
-  // 4) REJA (agenda) — ikkinchi bo'lsin
+  // 4) KETMA-KET DUBLIKATLARNI SINDIRISH (agenda'dan oldin — reja tartibi slaydlarga mos bo'lsin)
   let ai = slides.findIndex((s) => s.layout === "agenda");
-  if (ai === -1) {
-    const skip = new Set(["title", "agenda", "conclusion", "references"]);
-    const items = slides.filter((s) => !skip.has(s.layout) && s.title).map((s) => ({ title: s.title })).slice(0, 7);
-    if (items.length) slides.splice(1, 0, { layout: "agenda", title: "Reja", icon: "list", items });
-  } else if (ai !== 1) {
-    slides.splice(1, 0, slides.splice(ai, 1)[0]);
-  }
-
-  // 5) KETMA-KET DUBLIKATLARNI SINDIRISH
-  // Mazmun slaydlarini qayta tartiblaymiz — ma'lumot o'zgarmaydi
+  const existingAgenda = ai !== -1 ? slides.splice(ai, 1)[0] : null;
   slides = breakConsecutiveDuplicates(slides);
+
+  // 5) REJA (agenda) — ikkinchi bo'lsin; barcha mazmunli slaydlar va xulosa kiradi
+  const skip = new Set(["title", "agenda", "references"]);
+  const items = slides
+    .filter((s) => !skip.has(s.layout) && s.title)
+    .map((s) => ({ title: s.layout === "conclusion" ? capitalize(L.conclusion) : s.title }));
+  if (existingAgenda) {
+    existingAgenda.items = items.length ? items : existingAgenda.items;
+    existingAgenda.title = existingAgenda.title || L.agenda;
+    slides.splice(1, 0, existingAgenda);
+  } else if (items.length) {
+    slides.splice(1, 0, { layout: "agenda", title: L.agenda, icon: "list", items });
+  }
 
   spec.slides = slides;
   return spec;
+}
+
+function capitalize(s) {
+  const t = String(s || "").toLocaleLowerCase();
+  return t.charAt(0).toLocaleUpperCase() + t.slice(1);
 }
 
 // Mazmun slaydlari orasida ketma-ket bir xil layoutni oldini olish.

@@ -10,6 +10,23 @@ const {
   outlineSystemPrompt, outlineUserPrompt, parseOutline,
   slideSystemPrompt, slideUserPrompt, parseSlide,
 } = require("./prompt2");
+const { labels } = require("./i18n");
+
+// Bitta so'rov + javobni o'qish; xato yoki buzuq JSON bo'lsa yana bir marta urinadi.
+// Qo'shimcha so'rov faqat xato bo'lgandagina ketadi (xarajat oshmaydi).
+async function callParsed(args, parse, attempts) {
+  let lastErr;
+  for (let a = 0; a < (attempts || 2); a++) {
+    try {
+      const r = await call(args);
+      return { value: parse(r.text), provider: r.provider };
+    } catch (e) {
+      lastErr = e;
+      console.warn("[taqdimot] urinish " + (a + 1) + " xato: " + e.message);
+    }
+  }
+  throw lastErr;
+}
 
 // Provayder tartibi (failover)
 function providerOrder(provider, cfg) {
@@ -36,7 +53,8 @@ async function call({ system, user, provider, cfg, maxTokens }) {
 }
 
 // 2-bosqichli parallel spec generatsiya
-async function generateSpecParallel({ topic, slides, sourceContent, studentName, studentGroup, provider, anthropicKey, anthropicModel, openaiKey, openaiModel }) {
+async function generateSpecParallel({ topic, slides, sourceContent, language, studentName, studentGroup, provider, anthropicKey, anthropicModel, openaiKey, openaiModel }) {
+  const L = labels(language);
   const cfg = { anthropicKey, anthropicModel, openaiKey, openaiModel };
   // ensureStructure 3 ta slayd qo'shadi: titul + reja(agenda) + adabiyotlar(references)
   // Xulosa esa mazmunli slaydlar qatorida bo'ladi (outline uni ham yaratadi)
@@ -44,13 +62,13 @@ async function generateSpecParallel({ topic, slides, sourceContent, studentName,
 
   // ── PASS 1: OUTLINE ─────────────────────────────────────
   console.log("[taqdimot] 1-pass: outline (" + contentSlides + " mazmunli slayd)...");
-  const o = await call({
+  const o = await callParsed({
     system: outlineSystemPrompt(),
-    user: outlineUserPrompt({ topic, contentSlides, sourceContent }),
+    user: outlineUserPrompt({ topic, contentSlides, sourceContent, language }),
     provider, cfg, maxTokens: 2000,
-  });
+  }, parseOutline, 2);
   const usedProvider = o.provider;
-  const outline = parseOutline(o.text);
+  const outline = o.value;
   let outlineSlides = Array.isArray(outline.slides) ? outline.slides : [];
 
   // Outline aniq songa keltirish (LLM 1-2 ta adashishi mumkin)
@@ -62,9 +80,9 @@ async function generateSpecParallel({ topic, slides, sourceContent, studentName,
     const LAYOUTS = ["feature-grid", "metrics", "objectives", "steps", "layers", "split-list", "dual-column"];
     outlineSlides.push({
       n: idx,
-      title: topic + " — qo'shimcha jihatlar",
+      title: topic + " — " + L.extra,
       layout: LAYOUTS[outlineSlides.length % LAYOUTS.length],
-      brief: topic + " mavzusining muhim qo'shimcha tomonlarini yoritadi.",
+      brief: topic + " " + L.extraBrief,
     });
   }
   outlineSlides.forEach((s, i) => { s.n = i + 1; });
@@ -88,12 +106,12 @@ async function generateSpecParallel({ topic, slides, sourceContent, studentName,
   }
   const results = await Promise.allSettled(
     outlineSlides.map(slide =>
-      call({
+      callParsed({
         system: slideSystemPrompt(),
-        user: slideUserPrompt({ slide, outline, topic, language: "o'zbek" }),
+        user: slideUserPrompt({ slide, outline, topic, language, sourceContent }),
         provider, cfg, maxTokens: 2000,
-      }).then(r => {
-        const parsed = parseSlide(r.text);
+      }, parseSlide, 2).then(r => {
+        const parsed = r.value;
         cleanPlaceholders(parsed);
         parsed.layout = slide.layout;
         if (!parsed.title) parsed.title = slide.title;
@@ -108,13 +126,8 @@ async function generateSpecParallel({ topic, slides, sourceContent, studentName,
       contentSpecs.push(r.value);
     } else {
       console.warn("[taqdimot] slayd #" + (i + 1) + " xato:", r.reason?.message);
-      // Xato bo'lsa — outline'dan minimal slayd yasaymiz (bo'sh emas)
-      const s = outlineSlides[i];
-      contentSpecs.push({
-        layout: s.layout, title: s.title, icon: "star",
-        intro: s.brief || "",
-        items: [{ icon: "check", title: s.title, desc: s.brief || "" }],
-      });
+      // Ikki urinishdan keyin ham xato — outline tavsifidan ro'yxatli slayd yasaymiz
+      contentSpecs.push(fallbackSlide(outlineSlides[i]));
     }
   });
 
@@ -131,4 +144,18 @@ async function generateSpecParallel({ topic, slides, sourceContent, studentName,
   return { spec, usedProvider };
 }
 
-module.exports = { generateSpecParallel };
+// AI slaydni bera olmaganda: bitta bo'sh karta emas, tavsifdan tuzilgan ro'yxat.
+function fallbackSlide(s) {
+  if (s.layout === "conclusion") {
+    return { layout: "conclusion", title: s.title, summary: s.brief || s.title, points: [] };
+  }
+  const parts = String(s.brief || s.title || "")
+    .split(/(?<=[.!?;])\s+|,\s+/).map((x) => x.trim().replace(/[.;,]$/, "")).filter((x) => x.length > 3);
+  return {
+    layout: "split-list", title: s.title, icon: "list",
+    intro: s.brief || "",
+    items: (parts.length ? parts : [s.title]).slice(0, 5).map((text) => ({ text })),
+  };
+}
+
+module.exports = { generateSpecParallel, fallbackSlide };

@@ -74,7 +74,7 @@ async function fulfillOrder(orderId) {
       res.slideCount = order.pages || 15;
     } else {
       res = await generatePresentation({ topic: order.topic, slides: order.slides,
-        sourceContent: order.content_text || "",
+        sourceContent: order.content_text || "", language: order.language || "o'zbek",
         studentName: order.student_name || "", studentGroup: order.student_group || "",
         llm: llmCfg, outFile });
     }

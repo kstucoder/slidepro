@@ -122,7 +122,7 @@ bot.hears("ℹ️ Yordam", async (ctx) => {
   await ctx.reply(
     "ℹ️ <b>Qanday ishlaydi:</b>\n\n"+
     "🎨 <b>Taqdimot</b> (.pptx):\n"+
-    "  Mavzu → Sahifa soni → Kontent → To'lov → Fayl\n\n"+
+    "  Mavzu → Slaydlar soni → Til → Ism+Guruh → Kontent → To'lov → Fayl\n\n"+
     "📝 <b>Mustaqil ish</b> (.docx, GOST formati):\n"+
     "  Mavzu → Sahifalar → Til → Ism+Guruh → Kontent → To'lov → Fayl\n\n"+
     "📌 Formulalar, grafiklar, jadvallar avtomatik qo'shiladi.\n\n"+
@@ -322,12 +322,12 @@ bot.callbackQuery(/^slides:(.+)$/, async (ctx) => {
     return ctx.reply("Sahifa sonini yozing ("+config.minSlides+"–"+config.maxSlides+"):");
   }
   ctx.session.draft.slides = parseInt(val, 10);
-  ctx.session.step = "await_student_name";
+  ctx.session.step = "await_lang";
   await ctx.editMessageText("✅ Sahifa soni: "+val);
-  await ctx.reply("👤 Ismingizni kiriting (F.I.Sh. formatida):\n\n<i>Masalan: Toshmatov Jasur Hamidovich</i>", { parse_mode:"HTML" });
+  await askLang(ctx);
 });
 
-// Til tanlash (mustaqil ish)
+// Til tanlash (mustaqil ish va taqdimot)
 bot.callbackQuery(/^lang:(uz|ru|en)$/, async (ctx) => {
   if (ctx.session.step !== "await_lang") return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
@@ -353,7 +353,8 @@ bot.callbackQuery(/^content:(yes|no)$/, async (ctx) => {
 });
 
 async function askLang(ctx) {
-  await ctx.reply("🌐 Mustaqil ish tilini tanlang:", { reply_markup: langInline() });
+  const what = ctx.session.draft.workType === "mustaqil" ? "Mustaqil ish" : "Taqdimot";
+  await ctx.reply("🌐 "+what+" tilini tanlang:", { reply_markup: langInline() });
 }
 async function askContent(ctx) {
   await ctx.reply(
@@ -397,9 +398,9 @@ bot.on("message:text", async (ctx) => {
     if (!Number.isFinite(n)||n<config.minSlides||n>config.maxSlides)
       return ctx.reply("Iltimos "+config.minSlides+"–"+config.maxSlides+" oralig'ida son kiriting.");
     ctx.session.draft.slides = n;
-    ctx.session.step = "await_student_name";
+    ctx.session.step = "await_lang";
     await ctx.reply("✅ Sahifa soni: "+n);
-    return ctx.reply("👤 Ismingizni kiriting (F.I.Sh.):", { parse_mode:"HTML" });
+    return askLang(ctx);
   }
 
   if (step === "await_student_name") {
@@ -536,6 +537,7 @@ async function proceedToPayment(ctx) {
     "🧾 <b>Buyurtma:</b>\n\n"+
     "📌 Mavzu: "+esc(d.topic)+"\n"+
     (isMustaqil ? "📄 Sahifalar: "+(d.pages||15)+" ta (Word .docx)\n" : "🎨 Slaydlar: "+(d.slides||10)+" ta (PowerPoint)\n")+
+    "🌐 Til: "+esc(d.language||"o'zbek")+"\n"+
     "👤 "+esc(d.studentName||"—")+" — "+esc(d.studentGroup||"—")+"\n"+
     "📎 Kontent: "+(d.has_content ? "yuklangan" : "AI yaratadi")+"\n\n"+
     "💰 <b>Narx: "+formatAmount(amount)+" "+currency()+"</b>\n\nTo'lov usuli:",
