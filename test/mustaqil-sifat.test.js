@@ -268,12 +268,17 @@ test("to'liq oqim: qisqa chiqsa faqat BITTA qo'shimcha so'rov, chizma va havolal
     return { ok: true, json: async () => ({ content: [{ type: "text", text }] }), text: async () => text };
   };
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mi-")), "ish.docx");
+  const prog = [];
   try {
     const r = await generateMustaqilIsh({
       topic: "Sinov mavzusi", pages: 10, language: "o'zbek", studentName: "Ali Valiyev",
       llm: { provider: "anthropic", anthropicKey: "stub" }, outFile: out,
+      onProgress: (p, phase) => prog.push([p, phase]),
     });
     assert.ok(fs.existsSync(out));
+    assert.ok(prog.length >= 4, "jarayon bosqichlari xabar qilinadi");
+    assert.ok(prog.every(([p], i) => i === 0 || p >= prog[i - 1][0]), "foiz faqat oshadi");
+    assert.ok(prog.some(([, ph]) => /Boblar yozilmoqda/.test(ph)) && prog.at(-1)[0] < 100);
     assert.strictEqual(r.title, "Sinov mavzusi", "mavzu aynan buyurtmadagidek");
     assert.strictEqual(calls.filter((c) => c === "expand").length, 1, "qo'shimcha so'rov ko'pi bilan bitta");
     assert.strictEqual(calls.filter((c) => c === "outline").length, 1);
