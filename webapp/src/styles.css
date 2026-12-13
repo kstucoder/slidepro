@@ -99,3 +99,41 @@ h2 { font-size: 20px; margin: 4px 0 12px; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--btn) 25%, transparent);
   border-top-color: var(--btn); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Buyurtma berish va buyurtma sahifasi */
+.content.solo { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.wizard-head { display: flex; justify-content: space-between; align-items: baseline; }
+.wizard-head .hint { margin: 0; }
+.wizard-bar { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--hint) 20%, transparent); margin: 0 0 14px; overflow: hidden; }
+.wizard-bar > div { height: 100%; background: var(--btn); transition: width .25s; }
+.section { background: var(--card); border-radius: var(--radius); padding: 14px; margin-bottom: 10px; }
+.section-title { font-weight: 600; margin-bottom: 10px; }
+.section p { margin: 0 0 8px; }
+.input { width: 100%; font: inherit; color: var(--text); background: var(--bg2); border: 1px solid transparent; border-radius: 10px; padding: 11px 12px; outline: none; resize: vertical; }
+.input:focus { border-color: var(--btn); }
+.top { margin-top: 10px; }
+.field-label.top { display: block; margin-top: 12px; }
+.stack + .stack { margin-top: 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.chip { min-width: 54px; padding: 10px 14px; border-radius: 12px; background: var(--bg2); font-weight: 600; }
+.chip.on { background: var(--btn); color: var(--btn-text); }
+.options { display: flex; flex-direction: column; gap: 8px; }
+.option { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; padding: 12px 14px; border-radius: 12px; background: var(--bg2); border: 1.5px solid transparent; }
+.option.on { border-color: var(--btn); background: color-mix(in srgb, var(--btn) 10%, var(--bg2)); }
+.option:disabled { opacity: .45; }
+.tick { color: var(--btn); font-weight: 700; }
+.summary { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+.summary dt { color: var(--hint); font-size: 14px; }
+.summary dd { margin: 0; overflow-wrap: anywhere; }
+.total { margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--hint) 18%, transparent); font-size: 17px; }
+.order-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.order-topic.big { font-size: 17px; font-weight: 600; margin-top: 0; }
+.order.tappable { cursor: pointer; }
+.order.tappable:active { transform: scale(.99); }
+.order-action { color: var(--link); font-size: 14px; margin-top: 8px; }
+.card-number { width: 100%; display: flex; justify-content: space-between; align-items: center; background: var(--bg2); border-radius: 12px; padding: 12px 14px; font-size: 18px; letter-spacing: .5px; margin-bottom: 6px; }
+.card-number .hint { margin: 0; font-size: 13px; }
+.progress { height: 10px; border-radius: 10px; background: color-mix(in srgb, var(--hint) 20%, transparent); overflow: hidden; }
+.progress > div { height: 100%; background: var(--btn); transition: width .6s; }
+.progress-text { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 14px; }
+.btn.ghost.wide { margin-top: 8px; }

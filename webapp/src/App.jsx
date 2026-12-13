@@ -5,6 +5,8 @@ import Home from "./screens/Home.jsx";
 import Orders from "./screens/Orders.jsx";
 import Profile from "./screens/Profile.jsx";
 import More from "./screens/More.jsx";
+import NewOrder from "./screens/NewOrder.jsx";
+import OrderDetail from "./screens/OrderDetail.jsx";
 
 const TABS = [
   { key: "home", label: "Bosh", icon: "🏠" },
@@ -17,6 +19,9 @@ export default function App() {
   const [me, setMe] = useState(null);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState("home");
+  // Ustma-ust ekran: { kind: "new", workType } yoki { kind: "order", id }
+  const [view, setView] = useState(null);
+  const closeView = useCallback(() => setView(null), []);
 
   const load = useCallback(() => {
     setError(null);
@@ -39,11 +44,23 @@ export default function App() {
   if (error) return <ErrorScreen error={error} onRetry={load} />;
   if (!me) return <div className="center"><div className="spinner" /></div>;
 
+  if (view && view.kind === "new") {
+    return (
+      <div className="app"><main className="content solo">
+        <NewOrder me={me} workType={view.workType} onClose={closeView}
+          onCreated={(id) => { setTab("orders"); setView({ kind: "order", id }); }} />
+      </main></div>
+    );
+  }
+  if (view && view.kind === "order") {
+    return <div className="app"><main className="content solo"><OrderDetail key={view.id} id={view.id} onClose={closeView} /></main></div>;
+  }
+
   return (
     <div className="app">
       <main className="content">
-        {tab === "home" && <Home me={me} go={setTab} />}
-        {tab === "orders" && <Orders me={me} />}
+        {tab === "home" && <Home me={me} go={setTab} newOrder={(workType) => setView({ kind: "new", workType })} />}
+        {tab === "orders" && <Orders me={me} open={(id) => setView({ kind: "order", id })} />}
         {tab === "profile" && <Profile me={me} onSaved={onProfileSaved} />}
         {tab === "more" && <More me={me} />}
       </main>

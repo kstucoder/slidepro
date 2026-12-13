@@ -30,3 +30,25 @@ export function showAlert(text) {
   }
   window.alert(text);
 }
+
+// Tashqi sahifa (to'lov) — Telegram ichidagi brauzerda
+export function openLink(url) {
+  if (tg && tg.openLink) tg.openLink(url);
+  else window.open(url, "_blank");
+}
+
+export async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+  try {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    const ok = document.execCommand("copy"); t.remove(); return ok;
+  } catch (_) { return false; }
+}
+
+export function showConfirm(text) {
+  return new Promise((resolve) => {
+    if (tg && tg.showConfirm) { try { tg.showConfirm(text, (ok) => resolve(!!ok)); return; } catch (_) {} }
+    resolve(window.confirm(text));
+  });
+}
