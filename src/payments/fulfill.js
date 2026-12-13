@@ -64,17 +64,22 @@ async function fulfillOrder(orderId) {
   const llmProvider = (isMustaqil && mustaqilProv) ? mustaqilProv : getSetting("llm_provider", "anthropic");
   const llmCfg = { provider: llmProvider, anthropicKey: config.anthropicApiKey, anthropicModel: config.model, openaiKey: config.openaiApiKey, openaiModel: config.openaiModel };
 
+  // Titul ma'lumotlari — buyurtma paytidagi nusxa
+  const titleInfo = { university: order.university || "", faculty: order.faculty || "",
+    department: order.department || "", teacher: order.teacher || "", city: order.city || "" };
+
   try {
     let res;
     if (isMustaqil) {
       res = await generateMustaqilIsh({ topic: order.topic, pages: order.pages || 15,
         language: order.language || "o'zbek", studentName: order.student_name || "", studentGroup: order.student_group || "",
-        org: "", supervisor: "", sourceContent: order.content_text || "", llm: llmCfg, outFile, onProgress });
+        org: titleInfo.university, supervisor: titleInfo.teacher, titleInfo,
+        sourceContent: order.content_text || "", llm: llmCfg, outFile, onProgress });
       res.slideCount = order.pages || 15;
     } else {
       res = await generatePresentation({ topic: order.topic, slides: order.slides,
         sourceContent: order.content_text || "", language: order.language || "o'zbek",
-        studentName: order.student_name || "", studentGroup: order.student_group || "",
+        studentName: order.student_name || "", studentGroup: order.student_group || "", titleInfo,
         llm: llmCfg, outFile, onProgress });
     }
     await progress.update(95, "Fayl yuborilmoqda...");
