@@ -111,6 +111,9 @@ CARD_HOLDER=Aliyev Vali
 MANUAL_ENABLED=false   # karta + chek; true qilsangiz yoqiladi
 INPAY_ENABLED=true
 INPAY_SECRET_KEY=...   # faqat Railway Variables'da saqlang
+
+BACKUP_CHAT_ID=        # ixtiyoriy: baza nusxasi yuboriladigan chat yoki kanal ID
+BACKUP_EVERY_HOURS=24  # ixtiyoriy
 ```
 
 > `OPENAI_API_KEY` bo'lmasa, uni qoldirib keting — bot faqat Anthropic bilan ishlaydi. Ikkalasi bo'lsa, admin panel orqali rejimni tanlaysiz.
