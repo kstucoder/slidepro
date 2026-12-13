@@ -62,6 +62,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   value TEXT,
   updated_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS profiles (
+  tg_id INTEGER PRIMARY KEY,
+  university TEXT,
+  faculty TEXT,
+  department TEXT,
+  teacher TEXT,
+  city TEXT,
+  updated_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS cache (
   cache_key TEXT PRIMARY KEY,
   file_id TEXT,
@@ -76,6 +85,8 @@ CREATE TABLE IF NOT EXISTS cache (
 const migrate = (col, def="TEXT") => { try { db.prepare("SELECT "+col+" FROM orders LIMIT 1").get(); } catch(e) { try { db.exec("ALTER TABLE orders ADD COLUMN "+col+" "+def); } catch(_) {} } };
 migrate("file_id"); migrate("work_type"); migrate("pages","INTEGER"); migrate("student_name"); migrate("student_group"); migrate("language");
 migrate("attempts","INTEGER DEFAULT 0");
+// titul ma'lumotlari: buyurtma paytidagi nusxa (keyin profil o'zgarsa ham shu buyurtma o'zgarmaydi)
+["university","faculty","department","teacher","city"].forEach((c) => migrate(c));
 
 
 // ---- settings ----
@@ -107,18 +118,34 @@ function upsertUser(tgId, username, firstName) {
     .run(tgId, username || "", firstName || "", Date.now());
 }
 
+// ---- titul ma'lumotlari (profil) ----
+const PROFILE_KEYS = ["university", "faculty", "department", "teacher", "city"];
+function getProfile(tgId) {
+  return db.prepare("SELECT * FROM profiles WHERE tg_id = ?").get(tgId) || null;
+}
+function saveProfileField(tgId, key, value) {
+  if (!PROFILE_KEYS.includes(key)) throw new Error("Noma'lum maydon: " + key);
+  db.prepare(`INSERT INTO profiles(tg_id, ${key}, updated_at) VALUES(?,?,?)
+    ON CONFLICT(tg_id) DO UPDATE SET ${key}=excluded.${key}, updated_at=excluded.updated_at`)
+    .run(tgId, value, Date.now());
+}
+
 // ---- orders ----
 function createOrder(o) {
   const info = db.prepare(`INSERT INTO orders
     (user_tg_id,work_type,topic,slides,pages,student_name,student_group,language,
+     university,faculty,department,teacher,city,
      has_content,content_text,amount,currency,status,payment_method,created_at)
     VALUES(@user_tg_id,@work_type,@topic,@slides,@pages,@student_name,@student_group,@language,
+           @university,@faculty,@department,@teacher,@city,
            @has_content,@content_text,@amount,@currency,@status,@payment_method,@created_at)`)
     .run({
       user_tg_id: o.user_tg_id, work_type: o.work_type||"taqdimot",
       topic: o.topic, slides: o.slides||null, pages: o.pages||null,
       student_name: o.student_name||null, student_group: o.student_group||null,
       language: o.language||null,
+      university: o.university||null, faculty: o.faculty||null, department: o.department||null,
+      teacher: o.teacher||null, city: o.city||null,
       has_content: o.has_content ? 1 : 0, content_text: o.content_text || null,
       amount: o.amount, currency: o.currency, status: o.status || "draft",
       payment_method: o.payment_method || null, created_at: Date.now(),
@@ -251,5 +278,6 @@ module.exports = {
   addFreeUser, removeFreeUser, isFreeUser, listFreeUsers,
   getCache, setCache, deleteCache,
   claimOrderForGeneration, createSessionStorage, backupTo,
+  getProfile, saveProfileField,
   getUser, listAllUserIds, statsSince, countOrdersByStatuses, listOrdersPage, countOrders,
 };

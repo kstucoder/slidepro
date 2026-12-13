@@ -8,6 +8,7 @@ const BTN = {
   taqdimot: ["🎨 Taqdimot", "🎨 Taqdimot yaratish"],
   mustaqil: ["📝 Mustaqil ish", "📝 Mustaqil ish yaratish"],
   orders: ["📂 Buyurtmalarim", "📂 Mening buyurtmalarim"],
+  profile: ["👤 Ma'lumotlarim"],
   prices: ["💰 Narxlar"],
   help: ["ℹ️ Yordam"],
   contact: ["📞 Admin bilan aloqa"],
@@ -21,8 +22,9 @@ const BTN = {
 function mainMenuRows({ isAdmin = false } = {}) {
   const rows = [
     [BTN.taqdimot[0], BTN.mustaqil[0]],
-    [BTN.orders[0], BTN.prices[0]],
-    [BTN.help[0], BTN.contact[0]],
+    [BTN.orders[0], BTN.profile[0]],
+    [BTN.prices[0], BTN.help[0]],
+    [BTN.contact[0]],
   ];
   if (isAdmin) rows.push([BTN.admin[0]]);
   return rows;
@@ -34,17 +36,24 @@ function flowMenuRows() {
 }
 
 // ── Buyurtma qadamlari ────────────────────────────────────
+const PROFILE_KEYS = ["university", "faculty", "department", "teacher", "city"];
+const PROFILE_ASK_STEPS = PROFILE_KEYS.map((k) => "await_prof_" + k);
 const FLOW_STEPS = [
   "await_topic", "await_slides", "await_pages", "await_custom_slides", "await_custom_pages",
-  "await_lang", "await_student_name", "await_student_group",
+  "await_lang", "await_student_name", "await_student_group", ...PROFILE_ASK_STEPS,
   "await_content_choice", "await_content_upload", "await_payment_method", "await_receipt",
 ];
 function isFlowStep(step) { return FLOW_STEPS.includes(step); }
 
 // "Orqaga" bosilganda qaysi qadamga qaytiladi. null = jarayondan chiqish (bosh menyu).
 // skipStudent: ism-guruh so'ralmagan bo'lsa (admin), kontent bosqichidan tilga qaytiladi
-function prevStep(step, workType, { skipStudent = false } = {}) {
+// askedProfile: shu buyurtmada titul ma'lumotlari so'ralgan bo'lsa, kontentdan oxirgi
+// so'ralgan maydonga (lastProfileStep) qaytiladi
+function prevStep(step, workType, { skipStudent = false, askedProfile = false, lastProfileStep = null } = {}) {
   const countStep = workType === "mustaqil" ? "await_pages" : "await_slides";
+  const pi = PROFILE_ASK_STEPS.indexOf(step);
+  if (pi === 0) return "await_student_group";
+  if (pi > 0) return PROFILE_ASK_STEPS[pi - 1];
   switch (step) {
     case "await_topic": return null;
     case "await_slides": case "await_pages":
@@ -52,7 +61,10 @@ function prevStep(step, workType, { skipStudent = false } = {}) {
     case "await_lang": return countStep;
     case "await_student_name": return "await_lang";
     case "await_student_group": return "await_student_name";
-    case "await_content_choice": return skipStudent ? "await_lang" : "await_student_group";
+    case "await_content_choice":
+      if (skipStudent) return "await_lang";
+      if (askedProfile) return lastProfileStep || PROFILE_ASK_STEPS[PROFILE_ASK_STEPS.length - 1];
+      return "await_student_group";
     case "await_content_upload": return "await_content_choice";
     case "await_payment_method": return "await_content_choice";
     case "await_receipt": return "await_payment_method";
@@ -129,6 +141,6 @@ function parseOrderId(text) {
 }
 
 module.exports = {
-  BTN, mainMenuRows, flowMenuRows, FLOW_STEPS, isFlowStep, prevStep,
+  BTN, mainMenuRows, flowMenuRows, FLOW_STEPS, PROFILE_ASK_STEPS, isFlowStep, prevStep,
   pricesText, dayStart, statsText, ORDER_FILTERS, pageInfo, parseUsername, parseOrderId,
 };

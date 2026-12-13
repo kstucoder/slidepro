@@ -222,7 +222,7 @@ FAQAT JSON: {"additions":[{"chapter_id":"<id>","section":"<kichik bo'lim sarlavh
 }
 
 // ── ASOSIY GENERATSIYA ─────────────────────────────────────
-async function generateMustaqilIsh({ topic, pages, language, studentName, studentGroup, org, supervisor, sourceContent, llm, outFile, onProgress }) {
+async function generateMustaqilIsh({ topic, pages, language, studentName, studentGroup, org, supervisor, titleInfo, sourceContent, llm, outFile, onProgress }) {
   // Jarayon ko'rsatkichi: xato bo'lsa ham generatsiyani to'xtatmaydi
   const progress = (pct, phase) => { try { if (onProgress) Promise.resolve(onProgress(pct, phase)).catch(() => {}); } catch (_) {} };
   console.log("[mustaqil] boshlandi:", topic, pages+"bet");
@@ -286,6 +286,14 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   if (studentGroup) outline.meta.student_group = studentGroup;
   if (supervisor)   outline.meta.supervisor    = supervisor;
   if (org)          outline.meta.org           = org;
+  // Muqova: universitet, fakultet, kafedra, shahar — faqat foydalanuvchi kiritganidan
+  // (AI taxmin qilgan nomlar muqovaga tushmaydi)
+  const ti = titleInfo || {};
+  outline.meta.university = ti.university || "";
+  outline.meta.faculty    = ti.faculty || "";
+  outline.meta.department = ti.department || "";
+  outline.meta.city       = ti.city || "";
+  if (ti.teacher) outline.meta.supervisor = ti.teacher;
   ["student_name", "student_group", "supervisor"].forEach(k => {
     if (/^(f\.?i\.?sh\.?|—|-|o'qituvchi|shahar)$/i.test(String(outline.meta[k] || "").trim())) outline.meta[k] = "";
   });

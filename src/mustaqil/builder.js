@@ -3,6 +3,7 @@
 // Format: rasmlar asosida qayta ishlangan (2-sahifa: REJA, bob yo'q,
 // har bo'lim yangi sahifadan, barcha matn qora)
 
+const { orgLine, pickLabel } = require("../profile");
 const {
   Document, Packer, Paragraph, TextRun, HeadingLevel, ImageRun,
   Table, TableRow, TableCell, AlignmentType, PageBreak,
@@ -313,11 +314,14 @@ function buildCoverPage(meta, L = labelsFor(meta && meta.language)) {
     spacing: { line: 320 },
   });
 
-  // Chiziq + label (markazda): "_____________ UNIVERSITETI"
-  const ulLine = (label) => cp([
-    r(UL28 + "  "),
-    r(label, true, SZ14),
-  ]);
+  // Kiritilgan bo'lsa: "QARSHI DAVLAT TEXNIKA UNIVERSITETI" (qalin, markazda);
+  // aks holda avvalgidek chiziq + label: "_____________ UNIVERSITETI"
+  const ulLine = (label, key) => {
+    const v = orgLine(meta[key], key, pickLabel(meta[key], label, { uz: labelsFor("o'zbek")[key], ru: labelsFor("rus")[key] }));
+    if (v) return cp([r(v, true, SZ14)]);
+    return cp([r(UL28 + "  "), r(label, true, SZ14)]);
+  };
+  const city = String(meta.city || "").trim();
 
   return [
     // ── 1. VAZIRLIK (yuqorida, 14pt qalin) ──────────────────
@@ -326,9 +330,9 @@ function buildCoverPage(meta, L = labelsFor(meta && meta.language)) {
     cp([r(L.ministry[1], true)], { after: mm(10) }),
 
     // ── 2. TASHKILOT CHIZIQLARI ──────────────────────────────
-    ulLine(L.university),
-    ulLine(L.faculty),
-    ulLine(L.department),
+    ulLine(L.university, "university"),
+    ulLine(L.faculty, "faculty"),
+    ulLine(L.department, "department"),
 
     // ── 3. MUSTAQIL ISH — sahifa markazida (before = katta) ──
     // Yuqori blok ≈ 55mm → MUSTAQIL ISH ≈ 120mm dan boshlaydi (markazga yaqin)
@@ -347,7 +351,7 @@ function buildCoverPage(meta, L = labelsFor(meta && meta.language)) {
     // ── 6. SHAHAR + YIL — sahifa pastida ─────────────────────
     // before = katta qiymat → yil sahifa pastiga siqadi
     // pageBreakPara yo'q — section2 NEXT_PAGE o'zi sahifa almashtiradi
-    cp([r(UL22 + " — " + year)], { before: mm(70) }),
+    cp([r((city || UL22) + " — " + year)], { before: mm(70) }),
   ];
 }
 

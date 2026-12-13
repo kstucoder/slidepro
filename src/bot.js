@@ -7,6 +7,7 @@ const db = require("./db");
 const { calcPrice, calcMustaqilPrice, priceSettings, currency, formatAmount } = require("./pricing");
 const menus = require("./menus");
 const { requiresStudentDetails } = require("./order-flow");
+const profile = require("./profile");
 const { BTN } = menus;
 const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
@@ -129,12 +130,19 @@ bot.hears(BTN.cancel, async (ctx) => {
 
 bot.hears(BTN.back, async (ctx) => {
   const step = ctx.session.step;
+  // Titul ma'lumotini tahrirlashdan: buyurtma xulosasidan kelgan bo'lsa — o'sha yerga
+  if (profile.EDIT_STEPS.includes(step)) {
+    if (ctx.session.draft.editFromPayment) return askStep(ctx, "await_payment_method");
+    ctx.session.step = "idle";
+    return showProfile(ctx);
+  }
   if (!menus.isFlowStep(step)) {
     ctx.session.step = "idle";
     return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
   }
   const prev = menus.prevStep(step, ctx.session.draft.workType,
-    { skipStudent: !requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) }) });
+    { skipStudent: !requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) }),
+      askedProfile: !!ctx.session.draft.askedProfile, lastProfileStep: ctx.session.draft.lastProfileStep });
   if (!prev) return cancelFlow(ctx);
   if (step === "await_receipt") dropPendingOrder(ctx);
   return askStep(ctx, prev);
@@ -216,6 +224,73 @@ async function showHelp(ctx) {
   );
 }
 bot.hears(BTN.help, showHelp);
+
+// ── TITUL MA'LUMOTLARI (👤 Ma'lumotlarim) ─────────────────
+function profileInline({ fromPayment = false } = {}) {
+  const kb = new InlineKeyboard();
+  profile.FIELDS.forEach((f, i) => { kb.text(f.icon+" "+f.name, "prof:edit:"+f.key); if (i % 2 === 1) kb.row(); });
+  if (fromPayment) kb.row().text("⬅️ Buyurtmaga qaytish", "prof:back");
+  return kb;
+}
+async function showProfile(ctx, { fromPayment = false } = {}) {
+  const p = db.getProfile(ctx.from.id);
+  return ctx.reply(profile.profileText(p), { parse_mode:"HTML", reply_markup: profileInline({ fromPayment }) });
+}
+bot.hears(BTN.profile, async (ctx) => {
+  db.upsertUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
+  // Buyurtma o'rtasida bosilsa ham jarayon to'xtaydi (bosh menyudagi boshqa tugmalar kabi)
+  ctx.session.step = "idle"; ctx.session.draft = {};
+  await showProfile(ctx);
+});
+// Buyurtma xulosasidagi "✏️ Titul ma'lumotlari" tugmasi
+bot.callbackQuery("prof:card", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const inPayment = ctx.session.step === "await_payment_method";
+  ctx.session.draft.editFromPayment = inPayment;
+  await showProfile(ctx, { fromPayment: inPayment });
+});
+bot.callbackQuery(/^prof:edit:(\w+)$/, async (ctx) => {
+  const f = profile.field(ctx.match[1]);
+  if (!f) return ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery();
+  const inFlow = ctx.session.step === "await_payment_method" || (profile.EDIT_STEPS.includes(ctx.session.step) && ctx.session.draft.editFromPayment);
+  if (!inFlow) { ctx.session.draft = {}; }
+  ctx.session.draft.editFromPayment = inFlow;
+  ctx.session.step = profile.editStepOf(f.key);
+  const cur = profile.value(db.getProfile(ctx.from.id), f.key);
+  await ctx.reply(f.ask + (cur ? "\n\nHozirgi: <b>"+esc(cur)+"</b>" : "") + "\n\nKerak bo'lmasa «-» yozing.",
+    { parse_mode:"HTML", reply_markup: flowMenu() });
+});
+bot.callbackQuery("prof:back", async (ctx) => {
+  await ctx.answerCallbackQuery();
+  if (!ctx.session.draft.workType) return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
+  return askStep(ctx, "await_payment_method");
+});
+
+// Ism-guruhdan keyin: titul ma'lumotlarining yetishmaganlarini bir marta so'raymiz
+async function afterStudentDetails(ctx) {
+  const d = ctx.session.draft;
+  const missing = requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) })
+    ? profile.missingFields(db.getProfile(ctx.from.id)) : [];
+  if (missing.length) {
+    if (!d.askedProfile) {
+      d.askedProfile = true;
+      await ctx.reply("🎓 Titul sahifa uchun bir necha ma'lumot kerak. Ular bir marta so'raladi va saqlanadi, "+
+        "keyin «👤 Ma'lumotlarim» orqali o'zgartirsa bo'ladi.");
+    }
+    return askProfileField(ctx, missing[0]);
+  }
+  ctx.session.step = "await_content_choice";
+  return askContent(ctx);
+}
+async function askProfileField(ctx, key) {
+  const f = profile.field(key);
+  ctx.session.step = profile.askStepOf(key);
+  ctx.session.draft.lastProfileStep = ctx.session.step;
+  const cur = profile.value(db.getProfile(ctx.from.id), key);
+  return ctx.reply(f.ask + (cur ? "\n\n<i>Avvalgi: "+esc(cur)+"</i>" : "") + "\n\nKerak bo'lmasa «-» yozing.",
+    { parse_mode:"HTML", reply_markup: flowMenu() });
+}
 bot.command("help", showHelp);
 
 // ── ADMIN PANEL ────────────────────────────────────────────
@@ -658,6 +733,9 @@ async function askStep(ctx, step) {
       return ctx.reply("🎓 Guruhingizni kiriting:\n\n<i>Masalan: 21-MTI-1 yoki AT-22</i>", { parse_mode:"HTML" });
     case "await_content_choice":
       return askContent(ctx);
+    case "await_prof_university": case "await_prof_faculty": case "await_prof_department":
+    case "await_prof_teacher": case "await_prof_city":
+      return askProfileField(ctx, profile.keyOfStep(step));
     case "await_payment_method":
       return proceedToPayment(ctx);
     default:
@@ -712,9 +790,23 @@ bot.on("message:text", async (ctx) => {
 
   if (step === "await_student_group") {
     ctx.session.draft.studentGroup = text;
-    ctx.session.step = "await_content_choice";
     await ctx.reply("✅ "+esc(ctx.session.draft.studentName)+" — "+esc(text));
-    return askContent(ctx);
+    return afterStudentDetails(ctx);
+  }
+
+  // Titul ma'lumotlari: buyurtma jarayonida so'ralganda yoki tahrirlanganda
+  const profKey = profile.keyOfStep(step);
+  if (profKey) {
+    const v = profile.normalize(text);
+    if (v === null) return ctx.reply("Juda qisqa. To'liqroq yozing yoki kerak bo'lmasa «-» yuboring.");
+    db.saveProfileField(ctx.from.id, profKey, v);
+    if (profile.ASK_STEPS.includes(step)) return afterStudentDetails(ctx);
+    // tahrirlash
+    await ctx.reply("✅ "+profile.field(profKey).name+": "+esc(v === profile.SKIP ? "—" : v));
+    if (ctx.session.draft.editFromPayment && ctx.session.draft.workType) return askStep(ctx, "await_payment_method");
+    ctx.session.step = "idle";
+    await ctx.reply("Saqlandi.", { reply_markup: mainMenu(ctx.from.id) });
+    return showProfile(ctx);
   }
 
   if (step === "await_content_upload") {
@@ -822,6 +914,9 @@ bot.on("message:document", async (ctx) => {
 // ── TO'LOV / BEPUL ─────────────────────────────────────────
 async function proceedToPayment(ctx) {
   const d = ctx.session.draft;
+  delete d.editFromPayment;
+  const prof = db.getProfile(ctx.from.id);
+  const titleInfo = profile.snapshot(prof);
   const isMustaqil = d.workType === "mustaqil";
   const amount = isFree(ctx.from.id) ? 0 : (isMustaqil ? calcMustaqilPrice(d.pages||15) : calcPrice(d.slides||10));
   d.amount = amount;
@@ -831,7 +926,7 @@ async function proceedToPayment(ctx) {
       user_tg_id: ctx.from.id, work_type: d.workType||"taqdimot",
       topic: d.topic, slides: d.slides, pages: d.pages,
       student_name: d.studentName||"", student_group: d.studentGroup||"",
-      language: d.language||"o'zbek",
+      language: d.language||"o'zbek", ...titleInfo,
       has_content: d.has_content, content_text: d.content_text,
       amount: 0, currency: currency(), status: "paid", payment_method: "free",
     });
@@ -839,6 +934,7 @@ async function proceedToPayment(ctx) {
     await ctx.reply(
       "🎁 Bepul rejim — to'lovsiz!\n\n📌 "+esc(d.topic)+"\n"+
       (isMustaqil ? "📄 "+d.pages+" sahifa" : "🎨 "+d.slides+" slayd")+
+      (profile.summaryLines(prof).length ? "\n"+profile.summaryLines(prof).join("\n") : "")+
       "\n\nTayyorlanmoqda... Tayyor bo'lgach fayl shu yerga keladi.",
       { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) }
     );
@@ -849,6 +945,8 @@ async function proceedToPayment(ctx) {
   ctx.session.step = "await_payment_method";
   const methods = paymentMethodsInline();
   if (!methods.inline_keyboard.flat().length) return ctx.reply("⚠️ To'lov usullari mavjud emas.");
+  methods.row().text("✏️ Titul ma'lumotlari", "prof:card");
+  const titleLines = profile.summaryLines(prof);
 
   await ctx.reply(
     "🧾 <b>Buyurtma:</b>\n\n"+
@@ -856,6 +954,7 @@ async function proceedToPayment(ctx) {
     (isMustaqil ? "📄 Sahifalar: "+(d.pages||15)+" ta (Word .docx)\n" : "🎨 Slaydlar: "+(d.slides||10)+" ta (PowerPoint)\n")+
     "🌐 Til: "+esc(d.language||"o'zbek")+"\n"+
     ((d.studentName||d.studentGroup) ? "👤 "+esc(d.studentName||"—")+" — "+esc(d.studentGroup||"—")+"\n" : "")+
+    (titleLines.length ? titleLines.join("\n")+"\n" : "")+
     "📎 Kontent: "+(d.has_content ? "yuklangan" : "AI yaratadi")+"\n\n"+
     "💰 <b>Narx: "+formatAmount(amount)+" "+currency()+"</b>\n\nTo'lov usuli:",
     { parse_mode:"HTML", reply_markup: methods }
@@ -872,7 +971,7 @@ bot.callbackQuery(/^pay:(manual|inpay)$/, async (ctx) => {
     user_tg_id: ctx.from.id, work_type: d.workType||"taqdimot",
     topic: d.topic, slides: d.slides, pages: d.pages,
     student_name: d.studentName||"", student_group: d.studentGroup||"",
-    language: d.language||"o'zbek",
+    language: d.language||"o'zbek", ...profile.snapshot(db.getProfile(ctx.from.id)),
     has_content: d.has_content, content_text: d.content_text,
     amount: d.amount, currency: currency(), status: "awaiting_payment", payment_method: method,
   });

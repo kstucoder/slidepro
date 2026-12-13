@@ -28,3 +28,12 @@ test("maydonlar aralashib bir xil kalit chiqmaydi", () => {
     cacheKey({ ...base, student_name: "A", student_group: "B" }),
   );
 });
+
+test("titul ma'lumotlari: boshqa universitet yoki o'qituvchi boshqa kalit, bo'sh bo'lsa eski kalit", () => {
+  const k = cacheKey(base);
+  assert.equal(k, cacheKey({ ...base, university: "", teacher: null }));
+  const withUni = { ...base, university: "QDTU", faculty: "Energetika", department: "Avtomatika", teacher: "Karimov A.", city: "Qarshi" };
+  assert.notEqual(k, cacheKey(withUni));
+  assert.notEqual(cacheKey(withUni), cacheKey({ ...withUni, teacher: "Rahimov B." }));
+  assert.notEqual(cacheKey(withUni), cacheKey({ ...withUni, city: "Toshkent" }));
+});

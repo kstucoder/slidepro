@@ -6,7 +6,8 @@ const LABELS = {
   uz: {
     kicker: "TAQDIMOT", agenda: "Reja", conclusion: "XULOSA",
     references: "Foydalanilgan adabiyotlar", thanks: "E'tiboringiz uchun rahmat!",
-    student: "Bajardi:", group: "Guruh:", extra: "qo'shimcha jihatlar",
+    student: "Bajardi:", group: "Guruh:", teacher: "Tekshirdi:",
+    university: "universiteti", faculty: "fakulteti", department: "kafedrasi", extra: "qo'shimcha jihatlar",
     extraBrief: "mavzusining muhim qo'shimcha tomonlarini yoritadi.",
     refsFallback: [
       "Mavzu bo'yicha asosiy darslik va o'quv adabiyotlari.",
@@ -21,7 +22,8 @@ const LABELS = {
   ru: {
     kicker: "ПРЕЗЕНТАЦИЯ", agenda: "План", conclusion: "ЗАКЛЮЧЕНИЕ",
     references: "Список литературы", thanks: "Спасибо за внимание!",
-    student: "Выполнил(а):", group: "Группа:", extra: "дополнительные аспекты",
+    student: "Выполнил(а):", group: "Группа:", teacher: "Проверил(а):",
+    university: "университет", faculty: "факультет", department: "кафедра", extra: "дополнительные аспекты",
     extraBrief: "— раскрываются важные дополнительные стороны темы.",
     refsFallback: [
       "Основные учебники и учебные пособия по теме.",
@@ -36,7 +38,8 @@ const LABELS = {
   en: {
     kicker: "PRESENTATION", agenda: "Outline", conclusion: "CONCLUSION",
     references: "References", thanks: "Thank you for your attention!",
-    student: "Prepared by:", group: "Group:", extra: "additional aspects",
+    student: "Prepared by:", group: "Group:", teacher: "Supervisor:",
+    university: "University", faculty: "Faculty", department: "Department", extra: "additional aspects",
     extraBrief: "— covers important additional aspects of the topic.",
     refsFallback: [
       "Core textbooks and study materials on the topic.",
