@@ -42,6 +42,7 @@ const config = {
     manual_enabled: process.env.MANUAL_ENABLED !== "false" ? "1" : "0",
     click_enabled: process.env.CLICK_ENABLED === "true" ? "1" : "0",
     payme_enabled: process.env.PAYME_ENABLED === "true" ? "1" : "0",
+    inpay_enabled: process.env.INPAY_ENABLED === "true" ? "1" : "0",
     // LLM provayder: "anthropic" | "openai" | "both"
     llm_provider: (["anthropic","openai","both"].includes(process.env.LLM_PROVIDER) ? process.env.LLM_PROVIDER : "anthropic"),
     // Mustaqil ish uchun alohida LLM (bo'sh = taqdimot bilan bir xil)
@@ -61,6 +62,12 @@ const config = {
     merchantId: process.env.PAYME_MERCHANT_ID || "",
     key: process.env.PAYME_KEY || "", // kassa kaliti (Basic auth uchun)
     checkoutUrl: process.env.PAYME_CHECKOUT_URL || "https://checkout.paycom.uz",
+  },
+
+  // inPAY (API v2, https://inpay.uz/api/v2/). Kalitlar faqat Railway Variables'da.
+  inpay: {
+    secretKey: process.env.INPAY_SECRET_KEY || "",         // sk_live_... yoki sk_test_...
+    webhookSecret: process.env.INPAY_WEBHOOK_SECRET || "", // ixtiyoriy: webhook imzosi uchun
   },
 
   // Mustaqil ish uchun alohida LLM provayder

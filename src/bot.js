@@ -9,6 +9,7 @@ const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
 const click = require("./payments/click");
 const payme = require("./payments/payme");
+const inpay = require("./payments/inpay");
 const { startServer } = require("./server");
 
 assertConfig();
@@ -68,6 +69,7 @@ function paymentMethodsInline() {
   if (db.getSetting("manual_enabled")==="1") kb.text("💳 Karta orqali (chek bilan)","pay:manual").row();
   if (db.getSetting("click_enabled")==="1" && config.click.serviceId) kb.text("🟢 Click","pay:click").row();
   if (db.getSetting("payme_enabled")==="1" && config.payme.merchantId) kb.text("🔵 Payme","pay:payme").row();
+  if (db.getSetting("inpay_enabled")==="1" && inpay.isConfigured()) kb.text("⚡ inPAY (Uzcard, Humo, Click, Payme)","pay:inpay").row();
   return kb;
 }
 
@@ -188,11 +190,15 @@ function payInline() {
     .text(m("manual_enabled")+" Karta (chek)","adm:toggle:manual_enabled").row()
     .text(m("click_enabled")+" Click","adm:toggle:click_enabled").row()
     .text(m("payme_enabled")+" Payme","adm:toggle:payme_enabled").row()
+    .text(m("inpay_enabled")+" inPAY","adm:toggle:inpay_enabled").row()
     .text("⬅️ Orqaga","adm:back");
 }
 bot.callbackQuery(/^adm:toggle:(.+)$/, async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
-  const k = ctx.match[1]; db.setSetting(k, db.getSetting(k)==="1" ? "0" : "1");
+  const k = ctx.match[1];
+  if (k==="inpay_enabled" && db.getSetting(k)!=="1" && !inpay.isConfigured())
+    return ctx.answerCallbackQuery({ text:"inPAY sozlanmagan: Railway'da INPAY_SECRET_KEY qo'shing.", show_alert:true });
+  db.setSetting(k, db.getSetting(k)==="1" ? "0" : "1");
   await ctx.answerCallbackQuery(db.getSetting(k)==="1" ? "Yoqildi ✅" : "O'chirildi ❌");
   await ctx.editMessageReplyMarkup({ reply_markup: payInline() });
 });
@@ -525,10 +531,12 @@ async function proceedToPayment(ctx) {
   );
 }
 
-bot.callbackQuery(/^pay:(manual|click|payme)$/, async (ctx) => {
+bot.callbackQuery(/^pay:(manual|click|payme|inpay)$/, async (ctx) => {
   if (ctx.session.step !== "await_payment_method") return ctx.answerCallbackQuery();
-  await ctx.answerCallbackQuery();
   const method = ctx.match[1], d = ctx.session.draft;
+  if (method === "inpay" && !(Number(d.amount) >= inpay.MIN_AMOUNT))
+    return ctx.answerCallbackQuery({ text:"inPAY orqali eng kam to'lov "+formatAmount(inpay.MIN_AMOUNT)+" so'm. Boshqa usulni tanlang.", show_alert:true });
+  await ctx.answerCallbackQuery();
   const orderId = db.createOrder({
     user_tg_id: ctx.from.id, work_type: d.workType||"taqdimot",
     topic: d.topic, slides: d.slides, pages: d.pages,
@@ -562,6 +570,24 @@ bot.callbackQuery(/^pay:(manual|click|payme)$/, async (ctx) => {
     ctx.session.step = "idle";
     await ctx.editMessageText("🔵 <b>Payme</b> — #"+orderId+", "+formatAmount(d.amount)+" "+currency(),
       { parse_mode:"HTML", reply_markup: new InlineKeyboard().url("💳 To'lash",url) });
+    await ctx.reply(isMustaqil ? "To'lov tasdiqlangach mustaqil ish avtomatik yuboriladi." : "To'lov tasdiqlangach taqdimot avtomatik yuboriladi.");
+  } else if (method === "inpay") {
+    let pay;
+    try {
+      const me = ctx.me && ctx.me.username ? "https://t.me/"+ctx.me.username : undefined;
+      pay = await inpay.createPayment(db.getOrder(orderId), { returnUrl: me });
+    } catch (e) {
+      console.error("[inpay] create #"+orderId+":", e.message);
+      db.updateOrder(orderId, { status:"failed" });
+      ctx.session.step = "await_payment_method";
+      fulfill.notifyAdmins("⚠️ inPAY to'lov yaratilmadi (#"+orderId+"): "+e.message);
+      return ctx.editMessageText("⚠️ inPAY hozir javob bermadi. Boshqa to'lov usulini tanlang:",
+        { reply_markup: paymentMethodsInline() });
+    }
+    ctx.session.step = "idle";
+    await ctx.editMessageText("⚡ <b>inPAY</b> — #"+orderId+", "+formatAmount(d.amount)+" "+currency()+
+      "\n\nUzcard, Humo, Click yoki Payme orqali to'lashingiz mumkin. Havola 15 daqiqa amal qiladi.",
+      { parse_mode:"HTML", reply_markup: new InlineKeyboard().url("💳 To'lash",pay.checkoutUrl) });
     await ctx.reply(isMustaqil ? "To'lov tasdiqlangach mustaqil ish avtomatik yuboriladi." : "To'lov tasdiqlangach taqdimot avtomatik yuboriladi.");
   }
 });
@@ -649,6 +675,7 @@ async function main() {
   ]);
   console.log("Bot ishga tushdi.");
   console.log("Super adminlar:", config.adminIds.join(", "));
+  if (inpay.isConfigured()) { inpay.startPolling(); console.log("inPAY: holat so'rash yoqildi."); }
   bot.start();
 }
 main().catch((e) => { console.error(e); process.exit(1); });
