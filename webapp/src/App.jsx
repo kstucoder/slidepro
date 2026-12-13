@@ -7,12 +7,14 @@ import Profile from "./screens/Profile.jsx";
 import More from "./screens/More.jsx";
 import NewOrder from "./screens/NewOrder.jsx";
 import OrderDetail from "./screens/OrderDetail.jsx";
+import { Icon } from "./icons.jsx";
+import { Loading } from "./ui.jsx";
 
 const TABS = [
-  { key: "home", label: "Bosh", icon: "🏠" },
-  { key: "orders", label: "Buyurtmalarim", icon: "📂" },
-  { key: "profile", label: "Ma'lumotlarim", icon: "👤" },
-  { key: "more", label: "Yana", icon: "☰" },
+  { key: "home", label: "Bosh", icon: "home" },
+  { key: "orders", label: "Buyurtmalar", icon: "list" },
+  { key: "profile", label: "Profil", icon: "user" },
+  { key: "more", label: "Yana", icon: "more" },
 ];
 
 export default function App() {
@@ -32,7 +34,10 @@ export default function App() {
     if (tg) {
       tg.ready();
       tg.expand();
-      try { tg.setHeaderColor("secondary_bg_color"); } catch (_) {}
+      // Ilova o'z oq-kulrang fonida: Telegram sarlavhasi ham shu rangda
+      try { tg.setHeaderColor("#f5f6fa"); } catch (_) {}
+      try { tg.setBackgroundColor("#f5f6fa"); } catch (_) {}
+      try { tg.setBottomBarColor && tg.setBottomBarColor("#ffffff"); } catch (_) {}
     }
     if (!initData()) { setError({ status: "no_tg" }); return; }
     load();
@@ -42,33 +47,33 @@ export default function App() {
   const onProfileSaved = (profile) => setMe((m) => (m ? { ...m, profile } : m));
 
   if (error) return <ErrorScreen error={error} onRetry={load} />;
-  if (!me) return <div className="center"><div className="spinner" /></div>;
+  if (!me) return <Loading />;
 
   if (view && view.kind === "new") {
     return (
-      <div className="app"><main className="content solo">
+      <div className="app"><main className="content has-bar">
         <NewOrder me={me} workType={view.workType} onClose={closeView}
           onCreated={(id) => { setTab("orders"); setView({ kind: "order", id }); }} />
       </main></div>
     );
   }
   if (view && view.kind === "order") {
-    return <div className="app"><main className="content solo"><OrderDetail key={view.id} id={view.id} onClose={closeView} /></main></div>;
+    return <div className="app"><main className="content has-bar"><OrderDetail key={view.id} id={view.id} onClose={closeView} /></main></div>;
   }
 
   return (
     <div className="app">
       <main className="content">
-        {tab === "home" && <Home me={me} go={setTab} newOrder={(workType) => setView({ kind: "new", workType })} />}
-        {tab === "orders" && <Orders me={me} open={(id) => setView({ kind: "order", id })} />}
+        {tab === "home" && <Home me={me} go={setTab} open={(id) => setView({ kind: "order", id })} newOrder={(workType) => setView({ kind: "new", workType })} />}
+        {tab === "orders" && <Orders me={me} open={(id) => setView({ kind: "order", id })} newOrder={() => setView({ kind: "new", workType: "taqdimot" })} />}
         {tab === "profile" && <Profile me={me} onSaved={onProfileSaved} />}
         {tab === "more" && <More me={me} />}
       </main>
       <nav className="tabbar">
         {TABS.map((t) => (
           <button key={t.key} className={"tab" + (tab === t.key ? " active" : "")} onClick={() => setTab(t.key)}>
-            <span className="tab-icon">{t.icon}</span>
-            <span className="tab-label">{t.label}</span>
+            <Icon name={t.icon} size={24} />
+            <span>{t.label}</span>
           </button>
         ))}
       </nav>
@@ -88,10 +93,10 @@ function ErrorScreen({ error, onRetry }) {
   }
   return (
     <div className="center column">
-      <div className="big-icon">⚠️</div>
-      <h2>{title}</h2>
+      <span className="empty"><span className="ic purple"><Icon name="alert" size={28} /></span></span>
+      <h1 className="title md">{title}</h1>
       <p className="hint">{text}</p>
-      {error.status !== "no_tg" && <button className="btn" onClick={onRetry}>Qayta urinish</button>}
+      {error.status !== "no_tg" && <button className="btn small" style={{ maxWidth: 240 }} onClick={onRetry}>Qayta urinish</button>}
     </div>
   );
 }

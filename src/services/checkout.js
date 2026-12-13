@@ -49,6 +49,8 @@ function options(userId, deps = {}) {
     isFree: access.isFree(id),
     needsStudent,
     missingProfile: needsStudent ? profile.missingFields(db.getProfile(id)) : [],
+    // Ilova formasi uchun: saqlangan titul ma'lumotlari ("-" bo'sh deb beriladi)
+    profile: profile.snapshot(db.getProfile(id)),
     lastStudent: needsStudent ? lastStudent(id) : { name: "", group: "" },
     methods: access.isFree(id) ? [] : paymentMethods(deps),
     limits: { minSlides: config.minSlides, maxSlides: config.maxSlides, minPages: config.minPages, maxPages: config.maxPages },
@@ -88,8 +90,22 @@ function validateDraft(draft, { isAdmin = false } = {}) {
     if (contentText.length < 20) errors.contentText = "Kontent juda qisqa. Ko'proq matn kiriting.";
   }
 
+  // Ilovadagi bitta sahifali forma titul maydonlarini ham yuboradi. Ular ixtiyoriy:
+  // bo'sh maydon titulda chiqmaydi, to'ldirilgani tekshiriladi.
+  let titleProfile = null;
+  if (d.profile && typeof d.profile === "object") {
+    titleProfile = {};
+    for (const k of profile.KEYS) {
+      const raw = d.profile[k];
+      if (raw == null || String(raw).trim() === "") { titleProfile[k] = ""; continue; }
+      const val = profile.normalize(raw);
+      if (val == null) { errors[k] = "Kamida 2 ta harf yozing yoki bo'sh qoldiring"; continue; }
+      titleProfile[k] = val === profile.SKIP ? "" : val;
+    }
+  }
+
   const clean = {
-    workType, topic, language, studentName, studentGroup,
+    workType, topic, language, studentName, studentGroup, titleProfile,
     slides: workType === "taqdimot" ? count : null,
     pages: workType === "mustaqil" ? count : null,
     hasContent: !!contentText, contentText,
@@ -121,7 +137,10 @@ async function createOrder(userId, draft, method, deps = {}) {
 
   const needsStudent = requiresStudentDetails({ isAdmin: admin });
   const prof = db.getProfile(id);
-  if (needsStudent) {
+  if (c.titleProfile) {
+    // To'ldirilgan maydonlar keyingi buyurtmalar uchun eslab qolinadi
+    for (const [k, v] of Object.entries(c.titleProfile)) if (v) db.saveProfileField(id, k, v);
+  } else if (needsStudent) {
     const missing = profile.missingFields(prof);
     if (missing.length) throw new CheckoutError("profile_missing", 400, { missing });
   }
@@ -131,7 +150,7 @@ async function createOrder(userId, draft, method, deps = {}) {
   const base = {
     user_tg_id: id, work_type: c.workType, topic: c.topic, slides: c.slides, pages: c.pages,
     student_name: c.studentName, student_group: c.studentGroup, language: c.language,
-    ...profile.snapshot(prof),
+    ...(c.titleProfile || profile.snapshot(prof)),
     has_content: c.hasContent, content_text: c.contentText,
     amount, currency: currency(),
   };

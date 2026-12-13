@@ -218,3 +218,22 @@ test("oxirgi buyurtmadagi ism-guruh formaga taklif qilinadi", async () => {
   const n = await call("GET", "/api/order-options", { id: NEWBIE });
   assert.deepEqual(n.json.lastStudent, { name: "", group: "" });
 });
+
+test("bitta sahifali forma: titul maydonlari ixtiyoriy, to'ldirilgani eslab qolinadi", async () => {
+  const NEW2 = 500;
+  const opts = await call("GET", "/api/order-options", { id: NEW2 });
+  assert.deepEqual(opts.json.profile, { university: "", faculty: "", department: "", teacher: "", city: "" });
+  const bad = await call("POST", "/api/orders", { id: NEW2, body: { draft: { ...draft(), profile: { university: "Q" } }, method: "manual" } });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error, "invalid");
+  assert.ok(bad.json.errors.university);
+  const r = await call("POST", "/api/orders", { id: NEW2, body: { draft: { ...draft(), profile: { university: "QDTU", faculty: "", teacher: "  " } }, method: "manual" } });
+  assert.equal(r.status, 201);
+  const o = db.getOrder(r.json.orderId);
+  assert.equal(o.university, "QDTU");
+  assert.equal(o.faculty || "", "");
+  assert.equal(o.teacher || "", "");
+  const again = await call("GET", "/api/order-options", { id: NEW2 });
+  assert.equal(again.json.profile.university, "QDTU");
+  assert.equal(again.json.profile.faculty, "");
+});
