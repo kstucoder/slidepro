@@ -32,6 +32,19 @@ export const api = {
   uploadContent: (file) => upload("/content", file, { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) }),
 };
 
+// Telegram profil rasmi: bir marta yuklanadi, keyin xotiradan olinadi.
+// Natija: blob manzil, yoki rasm bo'lmasa "".
+let avatarPromise = null;
+export function loadAvatar() {
+  if (!avatarPromise) {
+    avatarPromise = fetch("/api/avatar", { headers: { authorization: "tma " + initData() } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (b && b.size ? URL.createObjectURL(b) : ""))
+      .catch(() => "");
+  }
+  return avatarPromise;
+}
+
 async function upload(path, file, headers) {
   const res = await fetch("/api" + path, {
     method: "POST",
