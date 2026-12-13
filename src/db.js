@@ -164,6 +164,13 @@ function updateOrder(id, fields) {
 function listOrdersByUser(tgId, limit = 10) {
   return db.prepare("SELECT * FROM orders WHERE user_tg_id = ? ORDER BY id DESC LIMIT ?").all(tgId, limit);
 }
+// Mini App "Buyurtmalarim": sahifalab, eng yangisi birinchi
+function listOrdersByUserPage(tgId, limit = 10, offset = 0) {
+  return db.prepare("SELECT * FROM orders WHERE user_tg_id = ? ORDER BY id DESC LIMIT ? OFFSET ?").all(tgId, limit, offset);
+}
+function countOrdersByUser(tgId) {
+  return db.prepare("SELECT COUNT(*) AS n FROM orders WHERE user_tg_id = ?").get(tgId).n;
+}
 function listRecentOrders(limit = 20) {
   return db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT ?").all(limit);
 }
@@ -273,7 +280,7 @@ async function backupTo(filePath) {
 module.exports = {
   db, getSetting, setSetting, getAllSettings, seedDefaults,
   upsertUser, createOrder, getOrder, updateOrder,
-  listOrdersByUser, listRecentOrders, findOrderByProviderTx, listOrdersByStatuses,
+  listOrdersByUser, listOrdersByUserPage, countOrdersByUser, listRecentOrders, findOrderByProviderTx, listOrdersByStatuses,
   addAdmin, removeAdmin, isDbAdmin, listAdmins,
   addFreeUser, removeFreeUser, isFreeUser, listFreeUsers,
   getCache, setCache, deleteCache,

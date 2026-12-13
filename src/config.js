@@ -25,6 +25,8 @@ const config = {
   // Server (to'lov webhooklari + health) uchun port
   port: intEnv("PORT", 3000),
   publicUrl: process.env.PUBLIC_URL || "", // masalan https://myapp.up.railway.app
+  // Mini App tugmasi hamma uchun (true) yoki faqat adminlar uchun (sinov davri)
+  webappPublic: process.env.WEBAPP_PUBLIC === "true",
 
   // Tayyor fayllar yuboriladigan kanal (kesh uchun ham). Mas: -1001234567890 yoki @kanal
   deliveryChannelId: process.env.DELIVERY_CHANNEL_ID || "",

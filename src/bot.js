@@ -13,6 +13,9 @@ const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
 const inpay = require("./payments/inpay");
 const { startServer } = require("./server");
+const access = require("./services/access");
+const ordersSvc = require("./services/orders");
+const info = require("./services/info");
 const { recoverStuckOrders } = require("./payments/order-recovery");
 const { startBackups } = require("./backup");
 
@@ -27,9 +30,14 @@ bot.use(session({ initial: () => ({ step: "idle", draft: {} }), storage: db.crea
 function esc(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
 // ── RUXSATLAR ─────────────────────────────────────────────
-const isSuperAdmin = (id) => config.adminIds.includes(id);
-const isAdmin = (id) => isSuperAdmin(id) || db.isDbAdmin(id);
-const isFree = (id) => isAdmin(id) || db.isFreeUser(id);
+const { isSuperAdmin, isAdmin, isFree } = access;
+
+// ── MINI APP ──────────────────────────────────────────────
+// Ilova manzili PUBLIC_URL bo'lsa yoqiladi. WEBAPP_PUBLIC=true bo'lmaguncha
+// "📱 Ilova" tugmasi faqat adminlarga ko'rinadi (sinov davri).
+function webappUrl() { return config.publicUrl ? config.publicUrl.replace(/\/+$/, "") + "/app" : ""; }
+function webappVisibleTo(id) { return !!webappUrl() && (config.webappPublic || isAdmin(id)); }
+function webappMenuButton() { return { type:"web_app", text:"📱 Ilova", web_app:{ url: webappUrl() } }; }
 
 // ── MENYULAR ───────────────────────────────────────────────
 function keyboardFrom(rows) {
@@ -85,6 +93,14 @@ async function sendStart(ctx) {
     "Mavzu bering — siz uchun professional hujjat tayyorlayman."+freeNote+"\n\nMenyudan tanlang 👇",
     { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) }
   );
+  if (webappVisibleTo(ctx.from.id)) {
+    await ctx.reply("📱 Endi ilova orqali ham foydalanishingiz mumkin:",
+      { reply_markup: new InlineKeyboard().webApp("📱 Ilovani ochish", webappUrl()) });
+    // Sinov davrida tugma faqat shu (admin) chatida chiqadi
+    if (!config.webappPublic) {
+      try { await bot.api.setChatMenuButton({ chat_id: ctx.chat.id, menu_button: webappMenuButton() }); } catch (_) {}
+    }
+  }
 }
 bot.command("start", sendStart);
 
@@ -159,7 +175,7 @@ async function showMyOrders(ctx) {
   const kb = new InlineKeyboard();
   let n = 0;
   for (const o of orders) {
-    if (o.status !== "done" || !(o.file_id || (o.file_path && fs.existsSync(o.file_path)))) continue;
+    if (!ordersSvc.hasFile(o)) continue;
     kb.text("📥 #"+o.id+" ni yuklab olish", "dl:"+o.id); if (++n % 2 === 0) kb.row();
   }
   await ctx.reply("📂 <b>Buyurtmalaringiz:</b>\n\n"+lines.join("\n")+
@@ -170,12 +186,7 @@ bot.hears(BTN.orders, showMyOrders);
 bot.command("orders", showMyOrders);
 
 // Tayyor faylni qayta yuborish (egasiga yoki adminga)
-async function sendOrderFile(chatId, order) {
-  const cap = "#"+order.id+" — "+(order.topic||"").slice(0,200);
-  if (order.file_id) return bot.api.sendDocument(chatId, order.file_id, { caption: cap });
-  if (order.file_path && fs.existsSync(order.file_path)) return bot.api.sendDocument(chatId, new InputFile(order.file_path), { caption: cap });
-  throw new Error("fayl saqlanmagan");
-}
+function sendOrderFile(chatId, order) { return ordersSvc.sendOrderFile(bot.api, chatId, order); }
 bot.callbackQuery(/^dl:(\d+)$/, async (ctx) => {
   const order = db.getOrder(parseInt(ctx.match[1],10));
   if (!order || (order.user_tg_id !== ctx.from.id && !isAdmin(ctx.from.id)))
@@ -193,15 +204,7 @@ bot.hears(BTN.prices, async (ctx) => {
 });
 
 // Aloqa: admin kiritgan username; bo'lmasa bosh adminning username'i
-function supportUsername() {
-  const set = db.getSetting("support_username", "");
-  if (set) return set;
-  for (const id of config.adminIds) {
-    const u = db.getUser(id);
-    if (u && u.username) return u.username;
-  }
-  return "";
-}
+const supportUsername = info.supportUsername;
 bot.hears(BTN.contact, async (ctx) => {
   const u = supportUsername();
   if (!u) return ctx.reply("📞 Aloqa manzili hali kiritilmagan. Birozdan keyin qayta urinib ko'ring.");
@@ -1104,11 +1107,7 @@ bot.callbackQuery(/^retry:(\d+)$/, async (ctx) => {
 });
 
 // ── STATUS ─────────────────────────────────────────────────
-function statusLabel(s) {
-  return ({draft:"qoralama",awaiting_payment:"⏳ to'lov kutilmoqda",awaiting_approval:"🔄 tasdiq kutilmoqda",
-    paid:"💰 to'langan",generating:"⚙️ tayyorlanmoqda",done:"✅ tayyor",
-    rejected:"❌ rad",failed:"⚠️ xato",free:"🎁 bepul",cancelled:"🚫 bekor qilingan"})[s]||s;
-}
+const statusLabel = ordersSvc.statusLabel;
 
 // Eski xabarlardagi endi ishlamaydigan tugmalar: yuklanish belgisi osilib qolmasin
 bot.on("callback_query:data", (ctx) => ctx.answerCallbackQuery({ text:"Bu tugma eskirgan. Menyudan qaytadan tanlang." }));
@@ -1116,7 +1115,7 @@ bot.on("callback_query:data", (ctx) => ctx.answerCallbackQuery({ text:"Bu tugma 
 bot.catch((err) => { console.error("Bot xatosi:", err.error||err); });
 
 async function main() {
-  startServer();
+  startServer({ webapp: { api: bot.api, botUsername: () => { try { return bot.botInfo.username; } catch (_) { return ""; } } } });
   await bot.api.setMyCommands([
     { command:"start", description:"Boshlash / Bosh menyu" },
     { command:"orders", description:"Buyurtmalarim va tayyor fayllar" },
@@ -1124,6 +1123,15 @@ async function main() {
     { command:"cancel", description:"Bekor qilish" },
     { command:"id", description:"Telegram ID'imni ko'rsatish" },
   ]);
+  if (webappUrl() && config.webappPublic) {
+    try { await bot.api.setChatMenuButton({ menu_button: webappMenuButton() }); console.log("Mini App: menyu tugmasi hamma uchun."); }
+    catch (e) { console.error("Mini App menyu tugmasi:", e.message); }
+  } else if (webappUrl()) {
+    for (const id of config.adminIds) {
+      try { await bot.api.setChatMenuButton({ chat_id: id, menu_button: webappMenuButton() }); } catch (_) {}
+    }
+    console.log("Mini App: sinov rejimi (tugma faqat adminlarda).");
+  }
   console.log("Bot ishga tushdi.");
   console.log("Super adminlar:", config.adminIds.join(", "));
   if (inpay.isConfigured()) { inpay.startPolling(); console.log("inPAY: holat so'rash yoqildi."); }
