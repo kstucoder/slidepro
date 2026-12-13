@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/bot.js",
     "test": "node --test test/*.test.js",
+    "build:webapp": "cd webapp && npm ci && npm run build",
     "icons": "node -e \"require('./src/generator/build').ensureIcons(require('./src/generator/theme').getPalette('ocean')).then(()=>console.log('ok'))\""
   },
   "dependencies": {

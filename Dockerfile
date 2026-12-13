@@ -14,7 +14,14 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 
+# Telegram Mini App (React + Vite): bog'liqliklar alohida qatlamda keshlanadi
+COPY webapp/package*.json ./webapp/
+RUN cd webapp && npm ci --no-audit --no-fund
+
 COPY . .
+
+# Ilovani yig'ish: webapp/dist → server uni /app manzilidan beradi
+RUN cd webapp && npm run build && rm -rf node_modules
 
 # ikonkalarni oldindan generatsiya qilish (ixtiyoriy, birinchi ishga tushishni tezlashtiradi)
 RUN node -e "require('./src/generator/build').ensureIcons(require('./src/generator/theme').getPalette('ocean')).then(()=>console.log('icons ready')).catch(()=>{})" || true
