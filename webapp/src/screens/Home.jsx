@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { fmt } from "../format.js";
 import { haptic } from "../tg.js";
 import { Icon } from "../icons.jsx";
-import { Bar, OrderRow, SectionHead } from "../ui.jsx";
+import { Avatar, Bar, OrderRow, SectionHead } from "../ui.jsx";
 
 const ACTIVE = ["paid", "generating", "awaiting_approval"];
 
@@ -11,7 +11,6 @@ export default function Home({ me, go, open, newOrder }) {
   const p = me.prices;
   const cur = p.currency;
   const name = me.user.firstName || "do'st";
-  const initials = (me.user.firstName || "S").slice(0, 1).toUpperCase() + (me.user.lastName || "").slice(0, 1).toUpperCase();
   const [orders, setOrders] = useState(null);
 
   // So'nggi buyurtmalar; tayyorlanayotgan ish bo'lsa foizi o'zi yangilanadi
@@ -34,7 +33,7 @@ export default function Home({ me, go, open, newOrder }) {
           <p className="eyebrow">Assalomu alaykum, {name}</p>
           <h1 className="title">SlidePro</h1>
         </div>
-        <button className="avatar tap" onClick={() => go("profile")} aria-label="Profil">{initials}</button>
+        <Avatar user={me.user} onClick={() => go("profile")} />
       </header>
 
       {me.isFree && <span className="free-badge"><Icon name="gift" size={16} />Sizda bepul foydalanish huquqi bor</span>}
