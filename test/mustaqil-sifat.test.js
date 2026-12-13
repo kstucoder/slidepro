@@ -57,6 +57,34 @@ test("hujjatga formula OMML bo'lib yoziladi va raqam o'ng chetda turadi", async 
 });
 
 // ── Chizmalar soni ─────────────────────────────────────────
+test("reja sahifasida faqat asosiy bandlar bo'ladi, ichki bo'limlar yo'q", async () => {
+  const JSZip = require("jszip");
+  const spec = {
+    meta: { title: "Mavzu", language: "o'zbek" },
+    chapters: [
+      { id: "intro", title: "Kirish", content: [para(20)] },
+      { id: "ch1", title: "Nazariy asoslar", sections: [{ title: "Tushunchalar" }],
+        content: [{ type: "heading", level: 2, text: "2.1. Tushunchalar" }, para(20),
+                  { type: "heading", level: 2, text: "2.2. Usullar tahlili" }, para(20)] },
+      { id: "ch2", title: "Amaliy qism", content: [{ type: "heading", level: 2, text: "3.1. Hisob-kitob" }, para(20)] },
+      { id: "conclusion", title: "Xulosa", content: [para(20)] },
+    ],
+    references: [],
+  };
+  const buf = await buildDocument(spec, {});
+  const xml = await (await JSZip.loadAsync(buf)).file("word/document.xml").async("string");
+  const texts = [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(m => m[1]);
+  const start = texts.indexOf("REJA");
+  assert.ok(start >= 0, "REJA sarlavhasi bor");
+  const reja = texts.slice(start + 1, start + 7);
+  assert.deepStrictEqual(reja, [
+    "1. Kirish", "2. Nazariy asoslar", "3. Amaliy qism", "4. Xulosa", "5. Foydalanilgan adabiyotlar", reja[5],
+  ]);
+  assert.ok(!/^\d+\.\d+\./.test(reja[5] || ""), "reja ichida 2.1. kabi band yo'q");
+  // matndagi kichik sarlavhalar o'z joyida qoladi
+  assert.ok(texts.includes("2.1. Tushunchalar"));
+});
+
 test("chizmalar soni hajmga bog'liq: ≤10 bet 3, 11–20 bet 4, >20 bet 5–6", () => {
   assert.strictEqual(planDrawingCount(8).max, 3);
   assert.strictEqual(planDrawingCount(10).max, 3);
