@@ -40,7 +40,7 @@ Talablar:
 JSON strukturasida qaytargin:
 {
   "meta": {
-    "title": "ish nomi (mavzu asosida, aniq va qisqa)",
+    "title": "${String(topic).replace(/"/g, "'")}",
     "type": "MUSTAQIL ISH",
     "org": "${org || "O'quv muassasasi"}",
     "department": "tegishli kafedra yoki bo'lim",
@@ -114,6 +114,7 @@ TUZILMA QOIDALARI:
 - Har asosiy bo'lim BOSHQA JIHATNI yoritsin: nazariy / amaliy / taqqoslov / prognoz
 - "bob" so'zi sarlavhada BO'LMASIN
 - word_target yig'indisi ≈ ${totalWords}
+- meta.title — mavzu AYNAN berilganidek (o'zgartirilmasin)
 
 FORMULALAR (mavzuning tabiatiga qarab):
 - ANIQ FANLAR (matematika, fizika, kimyo, muhandislik, iqtisodiyot, CS, biologiya):
@@ -201,6 +202,11 @@ function chapterSystemPrompt() {
 }
 
 function chapterUserPrompt({ chapter, outline, language, sourceContent, chapterIndex, totalChapters, usedFormulas = [], usedCharts = [] }) {
+  const refs = Array.isArray(outline.references) ? outline.references : [];
+  const refList = refs.length
+    ? `\nADABIYOTLAR RO'YXATI (matnda shu raqamlar bilan havola qil):\n${refs.map((r, i) => `  [${i + 1}] ${String(r).replace(/^\s*\[?\d+[\].)]\s*/, "")}`).join("\n")}`
+    : "";
+  const diagramCount = Number(chapter.diagram_count) || 0;
   const lang = language || "o'zbek";
   const wt = chapter.word_target || 400;
   const paraCount = Math.max(4, Math.ceil(wt / 110));
@@ -281,7 +287,9 @@ Paragraflar: KAMIDA ${paraCount} ta, har biri 100-140 so'z
 
 Formulalar: ${chapter.formula_count || 0} ta${plannedFormulas}
 Grafiklar: ${chapter.chart_count || 0} ta${chartTypeGuide}
+Blok-sxemalar: ${diagramCount} ta
 Jadvallar: ${chapter.table_count || 0} ta
+${refList}
 
 Umumiy tuzilma:
 ${allTitles}
@@ -303,8 +311,9 @@ CONTENT BLOKLARI:
 2. Sarlavha: {"type":"heading","level":2,"text":"1.1. ..."}
 
 3. Formula (formula_count > 0, faqat aniq fan mavzusi):
-   {"type":"formula","latex":"<yuqorida rejalashtirilgan latex>","display_text":"<inson o'qiydigan>","caption":"<nomi va mazmuni>","number":1}
-   - Formuladan OLDIN 2-3 jumla kontekst, KEYIN 2-3 jumla tahlil
+   {"type":"formula","latex":"<yuqorida rejalashtirilgan latex>","display_text":"<inson o'qiydigan>","number":1}
+   - latex: standart LaTeX (\\frac, \\sqrt, \\sum_{}^{}, \\int_{}^{}, ^, _, \\left( \\right), \\text{}) — Word tenglamasiga aylantiriladi
+   - Formuladan OLDIN 2-3 jumla kontekst; KEYINGI paragraf "bu yerda" bilan boshlanib, har bir belgini izohlasin (GOST)
    - FAQAT rejalashtirilgan formulalar — o'zboshimchalik bilan boshqa formula qo'shma
 
 4. Grafik (chart_count > 0):
@@ -312,6 +321,14 @@ CONTENT BLOKLARI:
    - Realistik raqamlar — mavzuga aniq aloqador
    - labels: 4-6 ta, qisqa (1-3 so'z)
    - GRAFIKDAN OLDIN 1-2 jumla, KEYIN 1-2 jumla tahlil
+
+4a. Blok-sxema (Blok-sxemalar > 0) — quyidagi uch ko'rinishdan mosini tanla:
+   - algoritm/jarayon: {"type":"diagram","layout":"flow","title":"<sarlavha>","nodes":[{"text":"Boshlash","kind":"start"},{"text":"<qadam>","kind":"process"},{"text":"<shart?>","kind":"decision","no":1},{"text":"Tugash","kind":"end"}]}
+     (kind: start|process|io|decision|end; decision uchun "no" — "Yo'q" javobida qaytiladigan blok tartib raqami, 0 dan)
+   - funksional zanjir: {"type":"diagram","layout":"chain","title":"<sarlavha>","nodes":[{"text":"<blok>"},{"text":"<blok>"},{"text":"<blok>"}]}
+   - tarkibiy tuzilma: {"type":"diagram","layout":"structure","title":"<sarlavha>","root":"<asosiy tushuncha>","nodes":[{"text":"<qism>","items":["<band>","<band>"]},{"text":"<qism>","items":[]}]}
+   - 3-8 ta blok, har blok matni 2-6 so'z; sxema shu bobning mazmunini aks ettirsin
+   - SXEMADAN OLDIN 1-2 jumla, KEYIN 1-2 jumla tahlil
 
 5. Jadval (table_count > 0):
    {"type":"table","caption":"N-jadval. ...","number":1,"headers":["..."],"rows":[["..."]]}
@@ -323,6 +340,8 @@ SIFAT QOIDALARI:
 - TO'LDIRUVCHI IBORALAR minimal: "shuningdek", "shu bilan birga", "muhim rol o'ynaydi", "hisoblanadi" — har biridan max 1 ta
 - Muallif ovozi: kuzatuv, taqqoslash, tanqidiy baho
 - Paragraf matni: LaTeX VA PASTKI CHIZIQ (_) BO'LMASIN
+- Xalqaro atamalar (Cloud, IoT, SCADA, API, Big Data va h.k.) TARJIMA QILINMASIN — asl holida yozilsin
+- Manbaga tayangan jumla oxirida ro'yxatdagi raqam bilan havola: [3] yoki [2, 5]${refs.length && !isConclusion ? " — bu bobda kamida 2 ta turli manbaga havola bo'lsin" : ""}
 - Faqat JSON qaytar`;
 }
 
