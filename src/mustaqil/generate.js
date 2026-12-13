@@ -20,10 +20,10 @@ const {
 const { renderFormula } = require("./formula");
 const { renderChart }   = require("./chart");
 const { renderDiagram } = require("./blocksxema");
-const { buildDocument } = require("./builder");
+const { buildDocument, stripBob } = require("./builder");
 const { parseLatex }    = require("./omml");
 const { labelsFor }     = require("./labels");
-const { allocateDrawings, ensureDrawings, ensureCitations, qualityPass, syncHeadingNumbers } = require("./finalize");
+const { allocateDrawings, ensureDrawings, ensureCitations, qualityPass, syncHeadingNumbers, flattenIntroConclusion, ensureMainChapters, formatReference } = require("./finalize");
 const { estimatePages, countPagesWithLibreOffice, trimParagraphs, WORDS_PER_FULL_PAGE } = require("./pagefit");
 
 // ── LLM chaqiruv (anthropic → openai failover) ─────────────
@@ -267,6 +267,30 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     return true;
   });
 
+  // Reja tuzilmasi: Kirish → kamida 3 ta asosiy reja → Xulosa.
+  // Kirish/Xulosada ichki bo'lim yo'q. Kam bo'lsa — kichik bo'limlar alohida rejaga bo'linadi.
+  outline.chapters.forEach(c => { if (c.id === "intro" || c.id === "conclusion") c.sections = []; });
+  // "BOB:", "1-bob." kabi prefikslar sarlavhadan olib tashlanadi (rasm nomlariga ham tushmasin)
+  outline.chapters.forEach(c => { const t = stripBob(c.title || ""); if (t) c.title = t; });
+  let mainCount = ensureMainChapters(outline, 3);
+  if (mainCount < 3) {
+    console.log(`[mustaqil] rejalar soni ${mainCount} — reja qayta so'ralmoqda...`);
+    try {
+      const again = parseOutline(await callLLM({
+        system: outlineSystemPrompt(),
+        user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
+        llm, maxTokens: 6000,
+      }));
+      const ok = again.chapters.some(c=>c.id==="intro") && again.chapters.some(c=>c.id==="conclusion");
+      if (ok) {
+        again.chapters.forEach(c => { if (c.id === "intro" || c.id === "conclusion") c.sections = []; });
+        const n2 = ensureMainChapters(again, 3);
+        if (n2 > mainCount) { again.meta = outline.meta; outline = again; mainCount = n2; }
+      }
+    } catch (e) { console.warn("[mustaqil] reja qayta olinmadi:", e.message); }
+  }
+  console.log("[mustaqil] rejalar soni:", mainCount);
+
   // Formula va grafik rejalashtirishini loglash
   const fLog = outline.chapters
     .filter(c=>(c.formula_plans||c.formula_latex||[]).length>0)
@@ -298,7 +322,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     if (/^(f\.?i\.?sh\.?|—|-|o'qituvchi|shahar)$/i.test(String(outline.meta[k] || "").trim())) outline.meta[k] = "";
   });
   outline.references = (Array.isArray(outline.references) ? outline.references : [])
-    .map(r => String(r || "").replace(/^\s*\[?\d+[\].)]\s*/, "").trim()).filter(Boolean);
+    .map(r => formatReference(r).replace(/^\s*\[?\d+[\].)]\s*/, "").trim()).filter(Boolean);
   const drawPlan = allocateDrawings(outline, pages);
   console.log("[mustaqil] chizmalar rejasi:", drawPlan.target, "ta (grafik", drawPlan.charts + ", blok-sxema", drawPlan.diagrams + ")");
 
@@ -522,6 +546,8 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   const refs = outline.references || [];
   const qlog = (m) => console.log("[mustaqil] tekshiruv:", m);
   const finalize = () => {
+    const flat = flattenIntroConclusion(chapters);  // Kirish/Xulosada ichki bo'lim yo'q
+    if (flat) qlog(`Kirish/Xulosadan ${flat} ta ichki sarlavha olib tashlandi`);
     const q = qualityPass(chapters, lang, qlog);
     const figs = ensureDrawings(chapters, pages, qlog);
     const cites = ensureCitations(chapters, refs.length);

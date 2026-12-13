@@ -110,7 +110,9 @@ JSON strukturasida qaytargin:
 
 TUZILMA QOIDALARI:
 - DAIM: 1 ta Kirish (id="intro") → asosiy bo'limlar → 1 ta Xulosa (id="conclusion")
-- Asosiy bo'limlar soni: ${pages <= 15 ? "1-2" : pages <= 25 ? "2-3" : "3-4"} ta
+- Asosiy bo'limlar (rejalar) soni: KAMIDA 3 ta — ${pages <= 15 ? "aynan 3" : pages <= 25 ? "3-4" : "4-5"} ta (Kirish va Xulosa bunga kirmaydi)
+- Kirish va Xulosada "sections" BO'SH bo'lsin — ularda ichki bo'lim yo'q
+- Har asosiy bo'limda 2-3 ta kichik bo'lim (sections)
 - Har asosiy bo'lim BOSHQA JIHATNI yoritsin: nazariy / amaliy / taqqoslov / prognoz
 - "bob" so'zi sarlavhada BO'LMASIN
 - word_target yig'indisi ≈ ${totalWords}
@@ -213,7 +215,12 @@ function chapterUserPrompt({ chapter, outline, language, sourceContent, chapterI
   const contentNote = sourceContent
     ? `\nManba kontent (asosiy g'oyalar shunga asoslansin):\n---\n${sourceContent.slice(0,2000)}\n---`
     : "";
-  const allTitles = outline.chapters.map((c,i) => `${i+1}. ${c.title}`).join("\n");
+  // Faqat asosiy rejalar raqamlanadi: Kirish, 1., 2., 3., Xulosa
+  const isMainCh = (c) => c && c.id !== "intro" && c.id !== "conclusion" && c.role !== "introduction" && c.role !== "conclusion";
+  const mainList = outline.chapters.filter(isMainCh);
+  const allTitles = outline.chapters.map((c) => isMainCh(c) ? `${mainList.indexOf(c) + 1}. ${c.title}` : c.title).join("\n");
+  const mainNo = mainList.findIndex((c) => c === chapter || (c.id && c.id === chapter.id)) + 1;
+  const subTitles = (Array.isArray(chapter.sections) ? chapter.sections : []).map((x) => String((x && x.title) || "").trim()).filter(Boolean);
 
   const role = chapter.role || (chapter.id === "intro" ? "introduction" : chapter.id === "conclusion" ? "conclusion" : "theory");
   const isIntro      = role === "introduction";
@@ -245,8 +252,10 @@ Yozish kerak:
 - Tadqiqot ob'ekti va predmeti
 - Maqsad va vazifalar (3-5 ta, ro'yxat shaklida)
 - Tadqiqot uslubi
-- Ishning tuzilmasi
-KIRISH DA BO'LMAYDI: formula, grafik, jadval, xulosa, tavsiya`;
+- Ishning tuzilmasi (Kirish, ${mainList.length} ta reja, Xulosa va adabiyotlar)
+KIRISH DA BO'LMAYDI: formula, grafik, jadval, xulosa, tavsiya
+🚫 KIRISHDA ICHKI SARLAVHA (heading) YO'Q — faqat paragraflar. Yuqoridagi bandlar sarlavha emas, paragraflar ichida ochib berilsin
+🚫 "bob" so'zini ishlatma: "ushbu ish", "ishning birinchi rejasi" de; Kirishni raqamlama`;
   } else if (isConclusion) {
     typeGuide = `\n\n=== BOB TURI: XULOSA ===
 Yozish kerak:
@@ -254,7 +263,8 @@ Yozish kerak:
 - Tadqiqot xulosasi (qisqa, aniq, isbotlangan)
 - Amaliy tavsiyalar
 - Kelajakdagi rivojlanish istiqbollari
-XULOSA DA BO'LMAYDI: formula, grafik, jadval, yangi nazariy ma'lumotlar, ta'riflar`;
+XULOSA DA BO'LMAYDI: formula, grafik, jadval, yangi nazariy ma'lumotlar, ta'riflar
+🚫 XULOSADA ICHKI SARLAVHA (heading) YO'Q — faqat paragraflar. Natijalar ro'yxatini ham paragraf matni ichida ber`;
   } else {
     typeGuide = `\n\n=== BOB TURI: ASOSIY BOB ===
 Yozish kerak:
@@ -262,6 +272,7 @@ Yozish kerak:
 - Aniq faktlar, statistika, ilmiy ma'lumotlar
 - Formulalar, grafiklar, jadvallar (rejaga ko'ra)
 - Boshqa boblardan FARQLI yangi kontent
+- Kichik bo'lim sarlavhalari: ${mainNo || 1}.1., ${mainNo || 1}.2. ...${subTitles.length >= 2 ? ` — aynan shular: ${subTitles.map((t, k) => `${mainNo || 1}.${k + 1}. ${t}`).join("; ")}` : " (2-3 ta)"}
 
 🚫 ASOSIY BOB ICHIDA QAT'IY TA'QIQLANGAN:
 - "Kirish", "Xulosa", "Yakun", "Umumlashtirish" kabi kichik bo'limlar BO'LMASIN
@@ -308,7 +319,7 @@ CONTENT BLOKLARI:
    - Misol: "2023-yil NASA ma'lumotiga ko'ra, CO₂ 421 ppm ga yetdi — bu 800 ming yil ichidagi eng yuqori..."
    - Har paragraf YANGI g'oya — avvalgini boshqacha aytib yurish TA'QIQLANGAN
 
-2. Sarlavha: {"type":"heading","level":2,"text":"1.1. ..."}
+2. Sarlavha${isMain ? `: {"type":"heading","level":2,"text":"${mainNo || 1}.1. ..."}` : " — BU BOBDA ISHLATILMAYDI (faqat paragraf)"}
 
 3. Formula (formula_count > 0, faqat aniq fan mavzusi):
    {"type":"formula","latex":"<yuqorida rejalashtirilgan latex>","display_text":"<inson o'qiydigan>","number":1}
