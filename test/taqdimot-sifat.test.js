@@ -206,3 +206,20 @@ test("slayd so'rovi raqam maydonlariga faqat son yozishni talab qiladi", () => {
   assert.match(p, /"value" maydonlariga FAQAT qisqa son/);
   assert.ok(layoutSchema("metrics").includes('"stats"'));
 });
+
+test("titul slayd: universitet, fakultet, kafedra, o'qituvchi va shahar", () => {
+  const { applyTitleInfo } = require("../src/generator/build");
+  const ti = { university: "Qarshi davlat texnika universiteti", faculty: "Energetika", department: "", teacher: "Karimov A.B.", city: "Qarshi" };
+  const s = applyTitleInfo({ org: "AI o'ylab topgan" }, { studentName: "Ali", studentGroup: "AT-22", titleInfo: ti, L: labels("o'zbek") });
+  assert.strictEqual(s.org, "QARSHI DAVLAT TEXNIKA UNIVERSITETI");
+  assert.strictEqual(s.faculty, "Energetika fakulteti");
+  assert.deepStrictEqual(s.meta.map((m) => m.value), ["Ali", "AT-22", "Karimov A.B."]);
+  assert.match(s.date, /^Qarshi — \d{4}$/);
+  const ru = applyTitleInfo({}, { titleInfo: ti, L: labels("rus") });
+  assert.strictEqual(ru.faculty, "Energetika fakulteti", "lotincha nomga ruscha so'z qo'shilmaydi");
+  const ru2 = applyTitleInfo({}, { titleInfo: { faculty: "Энергетический" }, L: labels("rus") });
+  assert.strictEqual(ru2.faculty, "Энергетический факультет");
+  const none = applyTitleInfo({ org: "AI o'ylab topgan" }, { titleInfo: {}, L: labels("o'zbek") });
+  assert.strictEqual(none.org, "", "AI o'ylab topgan universitet chiqmaydi");
+  assert.match(none.date, /^\d{4}$/);
+});

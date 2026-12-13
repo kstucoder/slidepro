@@ -63,7 +63,7 @@ const inlineOf = (cs) => { const c = cs.filter((x) => x.payload && x.payload.rep
 
 test("/start: yangi menyu, 'Bepul rejim' tugmasi yo'q", async () => {
   const cs = await say(USER, "/start");
-  assert.deepEqual(keyboardOf(cs), [["🎨 Taqdimot", "📝 Mustaqil ish"], ["📂 Buyurtmalarim", "💰 Narxlar"], ["ℹ️ Yordam", "📞 Admin bilan aloqa"]]);
+  assert.deepEqual(keyboardOf(cs), [["🎨 Taqdimot", "📝 Mustaqil ish"], ["📂 Buyurtmalarim", "👤 Ma'lumotlarim"], ["💰 Narxlar", "ℹ️ Yordam"], ["📞 Admin bilan aloqa"]]);
   const adm = await say(ADMIN, "/start");
   assert.deepEqual(keyboardOf(adm).pop(), ["🛠 Admin panel"]);
   db.addFreeUser(300, "", ADMIN);
@@ -96,6 +96,7 @@ test("karta to'lovi: Orqaga chekdan to'lov usuliga qaytaradi va buyurtmani bekor
   await press(USER, "lang:uz");
   await say(USER, "Aliyev Ali");
   await say(USER, "AT-22");
+  for (const v of ["Qarshi davlat texnika universiteti", "Energetika", "Avtomatika", "Karimov A.B.", "Qarshi"]) await say(USER, v);
   let cs = await press(USER, "content:no");
   assert.ok(texts(cs).some((t) => /Narx: 75 000/.test(t)));
   await press(USER, "pay:manual");
@@ -188,4 +189,65 @@ test("ism-guruh: admindan so'ralmaydi, bepul foydalanuvchidan so'raladi", async 
   cs = await press(301, "lang:uz");
   assert.ok(texts(cs).some((t) => /Ismingizni kiriting/.test(t)));
   await say(301, "❌ Bekor qilish");
+});
+
+test("titul ma'lumotlari: faqat bir marta so'raladi, buyurtmaga yoziladi", async () => {
+  const U = 210;
+  await say(U, "📝 Mustaqil ish");
+  await say(U, "Shamol energiyasi");
+  await press(U, "pages:12");
+  await press(U, "lang:uz");
+  await say(U, "Valiyev Vali");
+  let cs = await say(U, "EN-21");
+  assert.ok(texts(cs).some((t) => /universitet/i.test(t)));
+  cs = await say(U, "Qarshi davlat texnika universiteti");
+  cs = await say(U, "⬅️ Orqaga");                          // fakultetdan universitetga qaytadi
+  assert.ok(texts(cs).some((t) => /universitet/i.test(t)));
+  await say(U, "Qarshi davlat texnika universiteti");
+  await say(U, "Energetika");
+  await say(U, "-");                                       // kafedra kerak emas
+  await say(U, "Karimov A.B.");
+  cs = await say(U, "Qarshi");
+  assert.ok(texts(cs).some((t) => /Fayl yoki matn|qo'shimcha|material/i.test(t)) || inlineOf(cs).some((b) => /content:/.test(b)));
+  cs = await press(U, "content:no");
+  assert.ok(texts(cs).some((t) => /Qarshi davlat texnika universiteti/.test(t) && /Karimov A\.B\./.test(t)));
+  assert.ok(inlineOf(cs).includes("✏️ Titul ma'lumotlari|prof:card"));
+  await press(U, "pay:manual");
+  const o = db.listOrdersByUser(U, 1)[0];
+  assert.equal(o.university, "Qarshi davlat texnika universiteti");
+  assert.ok(!o.department);                               // «-» titulda chiqmaydi
+  assert.equal(o.city, "Qarshi");
+  await say(U, "❌ Bekor qilish");
+
+  // ikkinchi buyurtma: titul so'ralmaydi
+  await say(U, "📝 Mustaqil ish");
+  await say(U, "Gidroenergetika");
+  await press(U, "pages:12");
+  await press(U, "lang:uz");
+  await say(U, "Valiyev Vali");
+  cs = await say(U, "EN-21");
+  assert.ok(!texts(cs).some((t) => /universitet nomini/i.test(t)));
+  assert.ok(inlineOf(cs).some((b) => /content:/.test(b)));
+  await say(U, "❌ Bekor qilish");
+});
+
+test("👤 Ma'lumotlarim: maydonni o'zgartirish", async () => {
+  const U = 210;
+  let cs = await say(U, "👤 Ma'lumotlarim");
+  assert.ok(texts(cs).some((t) => /Titul ma'lumotlari/.test(t)));
+  assert.ok(inlineOf(cs).includes("👨‍🏫 O'qituvchi|prof:edit:teacher") || inlineOf(cs).some((b) => b.endsWith("|prof:edit:teacher")));
+  cs = await press(U, "prof:edit:teacher");
+  assert.ok(texts(cs).some((t) => /Karimov A\.B\./.test(t)));
+  cs = await say(U, "Rahimov S.T.");
+  assert.equal(db.getProfile(U).teacher, "Rahimov S.T.");
+  assert.ok(texts(cs).some((t) => /Rahimov S\.T\./.test(t)));
+});
+
+test("admindan titul ma'lumotlari so'ralmaydi", async () => {
+  await say(ADMIN, "📝 Mustaqil ish");
+  await say(ADMIN, "Admin mavzu");
+  await press(ADMIN, "pages:12");
+  const cs = await press(ADMIN, "lang:uz");
+  assert.ok(!texts(cs).some((t) => /universitet/i.test(t)));
+  await say(ADMIN, "❌ Bekor qilish");
 });
