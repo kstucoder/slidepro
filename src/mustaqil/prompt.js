@@ -1,12 +1,12 @@
 ﻿// src/mustaqil/prompt.js
 // Mustaqil ish uchun 2 bosqichli LLM strategiyasi:
-//   1) outline вЂ” tuzilma + so'z maqsadlari + formula/grafik joylar
-//   2) chapter вЂ” har bir bob uchun to'liq kontent (usedFormulas/usedCharts ban-list bilan)
+//   1) outline — tuzilma + so'z maqsadlari + formula/grafik joylar
+//   2) chapter — har bir bob uchun to'liq kontent (usedFormulas/usedCharts ban-list bilan)
 //
 // TAKRORLANISHNI OLDINI OLISH MEXANIZMI:
 //   Outline'da har bob uchun formula_latex[] va chart_titles[] OLDINDAN belgilanadi.
 //   Har bir bob promtiga boshqa boblarning formula/chart ro'yxati BAN LIST sifatida uzatiladi.
-//   в†’ Parallel generatsiyada ham takrorlanish imkonsiz.
+//   → Parallel generatsiyada ham takrorlanish imkonsiz.
 
 const WORDS_PER_PAGE = 420;
 const SERVICE_PAGES  = 5; // muqova + reja + adabiyotlar + ~2 bo'shliq
@@ -16,14 +16,14 @@ function wordsForPages(pages) {
 
 // ===================== 1-BOSQICH: OUTLINE =====================
 function outlineSystemPrompt() {
-  return `Sen akademik mustaqil ish tuzilmasini yaratuvchi mutaxassissan. FAQAT to'g'ri JSON qaytarasan вЂ” hech qanday izoh, markdown, backtick yo'q.`;
+  return `Sen akademik mustaqil ish tuzilmasini yaratuvchi mutaxassissan. FAQAT to'g'ri JSON qaytarasan — hech qanday izoh, markdown, backtick yo'q.`;
 }
 
 function outlineUserPrompt({ topic, pages, language, studentName, studentGroup, org, supervisor, sourceContent }) {
   const totalWords = wordsForPages(pages);
   const lang = language || "o'zbek";
   const contentNote = sourceContent
-    ? `\n\nFoydalanuvchi quyidagi manba kontentini berdi вЂ” asosiy g'oyalar va faktlar SHUNGA asoslansin:\n---\n${sourceContent.slice(0,3000)}\n---`
+    ? `\n\nFoydalanuvchi quyidagi manba kontentini berdi — asosiy g'oyalar va faktlar SHUNGA asoslansin:\n---\n${sourceContent.slice(0,3000)}\n---`
     : "";
 
   return `Akademik mustaqil ish uchun tuzilma (outline) yarat.
@@ -31,8 +31,9 @@ function outlineUserPrompt({ topic, pages, language, studentName, studentGroup, 
 Talablar:
 - Mavzu: "${topic}"
 - Til: ${lang}
-- Sahifalar soni: ${pages} (jami в‰€ ${totalWords} so'z asosiy kontent)
-- Talaba: ${studentName || "F.I.Sh."}, guruh: ${studentGroup || "вЂ”"}
+- Barcha sarlavhalar (Kirish va Xulosa ham), meta.title va izohlar faqat ${lang} tilida yozilsin
+- Sahifalar soni: ${pages} (jami ≈ ${totalWords} so'z asosiy kontent)
+- Talaba: ${studentName || "F.I.Sh."}, guruh: ${studentGroup || "—"}
 - Muassasa: ${org || "O'quv muassasasi"}
 - Rahbar: ${supervisor || "O'qituvchi"}${contentNote}
 
@@ -44,7 +45,7 @@ JSON strukturasida qaytargin:
     "org": "${org || "O'quv muassasasi"}",
     "department": "tegishli kafedra yoki bo'lim",
     "student_name": "${studentName || "F.I.Sh."}",
-    "student_group": "${studentGroup || "вЂ”"}",
+    "student_group": "${studentGroup || "—"}",
     "supervisor": "${supervisor || "O'qituvchi"}",
     "city": "shahar",
     "year": "${new Date().getFullYear()}",
@@ -68,18 +69,18 @@ JSON strukturasida qaytargin:
     },
     {
       "id": "ch1",
-      "title": "<asosiy bo'lim nomi вЂ” BOB so'zi ISHLATMA>",
+      "title": "<asosiy bo'lim nomi — BOB so'zi ISHLATMA>",
       "role": "<theory|analysis|application|comparison|methodology>",
       "level": 1,
       "word_target": <raqam>,
       "formula_count": <0 yoki 1-3>,
       "formula_plans": [
-        {"latex": "<to\'g\'ri LaTeX>", "concept": "<bu formula nimani ifodalaydi вЂ” boshqa bobda xuddi shu konsept ISHLATILMASIN>"}
+        {"latex": "<to\'g\'ri LaTeX>", "concept": "<bu formula nimani ifodalaydi — boshqa bobda xuddi shu konsept ISHLATILMASIN>"}
       ],
       "chart_count": 1,
       "chart_type": "<bar|line|pie>",
       "chart_plans": [
-        {"title": "<grafik sarlavhasi>", "variable": "<qaysi o\'zgaruvchi/ma\'lumot ko\'rsatiladi вЂ” boshqa bobda xuddi shu ma\'lumot ISHLATILMASIN>"}
+        {"title": "<grafik sarlavhasi>", "variable": "<qaysi o\'zgaruvchi/ma\'lumot ko\'rsatiladi — boshqa bobda xuddi shu ma\'lumot ISHLATILMASIN>"}
       ],
       "table_count": <0 yoki 1>,
       "sections": [
@@ -108,11 +109,11 @@ JSON strukturasida qaytargin:
 }
 
 TUZILMA QOIDALARI:
-- DAIM: 1 ta Kirish (id="intro") в†’ asosiy bo'limlar в†’ 1 ta Xulosa (id="conclusion")
+- DAIM: 1 ta Kirish (id="intro") → asosiy bo'limlar → 1 ta Xulosa (id="conclusion")
 - Asosiy bo'limlar soni: ${pages <= 15 ? "1-2" : pages <= 25 ? "2-3" : "3-4"} ta
 - Har asosiy bo'lim BOSHQA JIHATNI yoritsin: nazariy / amaliy / taqqoslov / prognoz
 - "bob" so'zi sarlavhada BO'LMASIN
-- word_target yig'indisi в‰€ ${totalWords}
+- word_target yig'indisi ≈ ${totalWords}
 
 FORMULALAR (mavzuning tabiatiga qarab):
 - ANIQ FANLAR (matematika, fizika, kimyo, muhandislik, iqtisodiyot, CS, biologiya):
@@ -120,34 +121,34 @@ FORMULALAR (mavzuning tabiatiga qarab):
   * formula_plans[] da har formula uchun "latex" VA "concept" ko'rsatilsin
   * concept: shu formulaning qanday fizikaviy/matematik hodisani ifodalashini aniq yoz
 
-  вљ пёЏ MUHIM вЂ” FORMULALAR MURAKKAB VA MAVZUGA AYNAN MOS BO'LSIN:
-  - Maktabdagi sodda formulalar (F=ma, E=mcВІ, s=vt) YETARLI EMAS
+  ⚠️ MUHIM — FORMULALAR MURAKKAB VA MAVZUGA AYNAN MOS BO'LSIN:
+  - Maktabdagi sodda formulalar (F=ma, E=mc², s=vt) YETARLI EMAS
   - Mavzu darajasiga mos professional formulalar kerak:
-    * Differensial tenglamalar (dy/dt = f(x,y), в€‚ВІu/в€‚tВІ = cВІв€‡ВІu)
-    * Integrallar (в€«f(x)dx, в€®FВ·dr)
-    * Matritsalar va vektorlar (AВ·x = b, det(A))
+    * Differensial tenglamalar (dy/dt = f(x,y), ∂²u/∂t² = c²∇²u)
+    * Integrallar (∫f(x)dx, ∮F·dr)
+    * Matritsalar va vektorlar (A·x = b, det(A))
     * Transfer funksiyalari (G(s) = K/(Ts+1), PID rostlash uchun)
     * Statistik formulalar (regressiya, dispersiya, korrelyatsiya)
     * Soha-spetsifik (Reynolds, Nusselt, Arrhenius, Bernoulli va h.k.)
-  - Faqat mavzuga AYNAN mos formula вЂ” umumiy "klassik" formulalar emas
-  - Misol "Texnologik jarayonlarda rostlash qonuni" в†’ PID rostlagich G(s)=Kp+Ki/s+KdВ·s,
-    Laplace tenglamasi, transfer funksiyasi вЂ” sodda F=ma EMAS
+  - Faqat mavzuga AYNAN mos formula — umumiy "klassik" formulalar emas
+  - Misol "Texnologik jarayonlarda rostlash qonuni" → PID rostlagich G(s)=Kp+Ki/s+Kd·s,
+    Laplace tenglamasi, transfer funksiyasi — sodda F=ma EMAS
 
-  * KONSEPT DARAJASIDA TAKRORLANMAYDI вЂ” notation farq qilsa ham, bir xil hodisa BO'LMASIN
+  * KONSEPT DARAJASIDA TAKRORLANMAYDI — notation farq qilsa ham, bir xil hodisa BO'LMASIN
   * Misol ch1: concept="PID rostlagichning uzluksiz vaqt domeni transfer funksiyasi"
             ch2: concept="Laplace tenglamasidan diskret raqamli rostlash algoritmiga o'tish"
 - GUMANITAR/IJTIMOIY/EKOLOGIK-UMUMIY: formula_count:0, formula_plans:[]
 
 GRAFIKLAR (har asosiy bob uchun 1 ta, tur TAKRORLANMAYDI):
-- "line"  в†’ vaqt dinamikasi, o'zgarish tendensiyasi (X=yillar/oylar)
-- "bar"   в†’ kategoriyalar taqqoslash, miqdoriy farqlar
-- "pie"   в†’ ulush, foiz taqsimot (max 5 bo'lak)
+- "line"  → vaqt dinamikasi, o'zgarish tendensiyasi (X=yillar/oylar)
+- "bar"   → kategoriyalar taqqoslash, miqdoriy farqlar
+- "pie"   → ulush, foiz taqsimot (max 5 bo'lak)
 - 2 bob: "line"+"bar" YOKI "line"+"pie" YOKI "bar"+"pie"
-- 3 bob: "line","bar","pie" вЂ” har biri boshqasi
+- 3 bob: "line","bar","pie" — har biri boshqasi
 - chart_plans[] da har grafik uchun "title" VA "variable" ko\'rsatilsin
   * variable: bu grafikda qaysi ma\'lumot/o\'zgaruvchi tahlil qilinadi
-  * VARIABLE DARAJASIDA TAKRORLANMAYDI вЂ” sarlavha farq qilsa ham, bir xil ma\'lumot BO\'LMASIN
-  * Misol ch1: variable="yillar bo\'yicha harorat o\'zgarishi (В°C, 1990-2020)"
+  * VARIABLE DARAJASIDA TAKRORLANMAYDI — sarlavha farq qilsa ham, bir xil ma\'lumot BO\'LMASIN
+  * Misol ch1: variable="yillar bo\'yicha harorat o\'zgarishi (°C, 1990-2020)"
             ch2: variable="mintaqalar bo\'yicha yog\'ingarchilik miqdori (mm, 2023)"
   * Bu ikki variable hech qachon bir biriga o\'xshamaydi
 
@@ -156,7 +157,7 @@ JADVALLAR: kamida 1 ta ixtiyoriy bob uchun
 ADABIYOTLAR (references): 8-12 ta, APA 7 formatida. FAQAT HAQIQIY, MAVJUD ASARLAR:
 - Kitob: Muallif, A. A. (yil). Asar nomi. Nashriyot.
 - Jurnal: Muallif, A. A. (yil). Maqola nomi. Jurnal nomi, jild(son), sahifalar.
-- 40% o'zbek tilidagi, 60% xorijiy вЂ” 40% so'nggi 5 yilda (2020-2025)
+- 40% o'zbek tilidagi, 60% xorijiy — 40% so'nggi 5 yilda (2020-2025)
 - Mavjudligiga 100% ishonch hosil qilingan manbalar
 
 Faqat JSON qaytar`;
@@ -196,7 +197,7 @@ function parseOutline(text) {
 
 // ===================== 2-BOSQICH: CHAPTER CONTENT =====================
 function chapterSystemPrompt() {
-  return `Sen akademik mustaqil ish yozuvchisi mutaxassissan. FAQAT to'g'ri JSON qaytarasan вЂ” hech qanday izoh, markdown, backtick yo'q. Akademik, rasmiy, chuqur tahliliy uslubda yoz.`;
+  return `Sen akademik mustaqil ish yozuvchisi mutaxassissan. FAQAT to'g'ri JSON qaytarasan — hech qanday izoh, markdown, backtick yo'q. Akademik, rasmiy, chuqur tahliliy uslubda yoz.`;
 }
 
 function chapterUserPrompt({ chapter, outline, language, sourceContent, chapterIndex, totalChapters, usedFormulas = [], usedCharts = [] }) {
@@ -217,16 +218,16 @@ function chapterUserPrompt({ chapter, outline, language, sourceContent, chapterI
   // Ban-list: string + konsept/variable darajasida tekshiruv
   // Bu boshqa notation bilan bir xil konseptni oldini oladi
   const formulaBan = usedFormulas.length > 0
-    ? `\n\nрџљ« TAKRORLANISHI MUMKIN BO'LMAGAN FORMULALAR (boshqa boblarda allaqachon qoplangan):\n${usedFormulas.map((f,i)=>`  ${i+1}. ${f}`).join("\n")}\n\nвљ пёЏ MUHIM: Yuqoridagi formulalarni VA shu KONSEPTLARGA YAQIN formulalarni ISHLATMA.\nNotatsiya o'zgartirib ham bo'lmaydi вЂ” matematik ma'no bir xil bo'lsa TAQIQLANADi.`
+    ? `\n\n🚫 TAKRORLANISHI MUMKIN BO'LMAGAN FORMULALAR (boshqa boblarda allaqachon qoplangan):\n${usedFormulas.map((f,i)=>`  ${i+1}. ${f}`).join("\n")}\n\n⚠️ MUHIM: Yuqoridagi formulalarni VA shu KONSEPTLARGA YAQIN formulalarni ISHLATMA.\nNotatsiya o'zgartirib ham bo'lmaydi — matematik ma'no bir xil bo'lsa TAQIQLANADi.`
     : "";
 
   const chartBan = usedCharts.length > 0
-    ? `\n\nрџљ« TAKRORLANISHI MUMKIN BO'LMAGAN GRAFIK MA'LUMOTLAR (boshqa boblarda allaqachon ko'rsatilgan):\n${usedCharts.map((c,i)=>`  ${i+1}. ${c}`).join("\n")}\n\nвљ пёЏ MUHIM: Yuqoridagi VARIABLE/MA'LUMOT TURINI ham ishlatma вЂ” sarlavha o'zgartirib ham bo'lmaydi.\nBIR XIL MA'LUMOTNI boshqa sarlavha bilan ko'rsatish ham TAKROR hisoblanadi.`
+    ? `\n\n🚫 TAKRORLANISHI MUMKIN BO'LMAGAN GRAFIK MA'LUMOTLAR (boshqa boblarda allaqachon ko'rsatilgan):\n${usedCharts.map((c,i)=>`  ${i+1}. ${c}`).join("\n")}\n\n⚠️ MUHIM: Yuqoridagi VARIABLE/MA'LUMOT TURINI ham ishlatma — sarlavha o'zgartirib ham bo'lmaydi.\nBIR XIL MA'LUMOTNI boshqa sarlavha bilan ko'rsatish ham TAKROR hisoblanadi.`
     : "";
 
   // Chart type from outline
   const chartTypeGuide = chapter.chart_type
-    ? `\nGrafik turi: "${chapter.chart_type}" (outline'da belgilangan, o'zgartirma)\n- "line": X=vaqt/davr, Y=o'zgaruvchan miqdor вЂ” tendensiya\n- "bar": kategoriyalar taqqoslash вЂ” miqdoriy farqlar\n- "pie": ulush/foiz taqsimot, max 5 bo'lak, jami=100%`
+    ? `\nGrafik turi: "${chapter.chart_type}" (outline'da belgilangan, o'zgartirma)\n- "line": X=vaqt/davr, Y=o'zgaruvchan miqdor — tendensiya\n- "bar": kategoriyalar taqqoslash — miqdoriy farqlar\n- "pie": ulush/foiz taqsimot, max 5 bo'lak, jami=100%`
     : "";
 
   // Chapter type instructions
@@ -256,19 +257,19 @@ Yozish kerak:
 - Formulalar, grafiklar, jadvallar (rejaga ko'ra)
 - Boshqa boblardan FARQLI yangi kontent
 
-рџљ« ASOSIY BOB ICHIDA QAT'IY TA'QIQLANGAN:
+🚫 ASOSIY BOB ICHIDA QAT'IY TA'QIQLANGAN:
 - "Kirish", "Xulosa", "Yakun", "Umumlashtirish" kabi kichik bo'limlar BO'LMASIN
 - "Kirishda aytilganidek", "xulosa qilib aytganda", "yakunda" iboralar BO'LMASIN
-- 1.1., 1.2., 1.3. nomli bo'limlar bevosita MAVZUNI yoritsin вЂ”
+- 1.1., 1.2., 1.3. nomli bo'limlar bevosita MAVZUNI yoritsin —
   ularda "kirish" yoki "xulosa" so'zi sarlavhada ham, matnda ham ISHLATILMAYDI
-- Bu bob alohida hujjat emas вЂ” Kirish va Xulosa alohida boblarda berilgan, takrorlash kerak emas`;
+- Bu bob alohida hujjat emas — Kirish va Xulosa alohida boblarda berilgan, takrorlash kerak emas`;
   }
 
   // Outline-planned formulas + chart_plans for this chapter
   const plans = Array.isArray(chapter.formula_plans) ? chapter.formula_plans
     : (Array.isArray(chapter.formula_latex) ? chapter.formula_latex.map(l=>({latex:l,concept:""})) : []);
   const plannedFormulas = plans.length > 0
-    ? `\nBu bob uchun rejalashtirilgan formulalar (AYNAN SHULARNI ishlatgin):\n${plans.map((f,i)=>{const l=typeof f==="string"?f:f.latex; const c=typeof f==="object"&&f.concept?` вЂ” ${f.concept}`:""; return `  ${i+1}. ${l}${c}`;}).join("\n")}`
+    ? `\nBu bob uchun rejalashtirilgan formulalar (AYNAN SHULARNI ishlatgin):\n${plans.map((f,i)=>{const l=typeof f==="string"?f:f.latex; const c=typeof f==="object"&&f.concept?` — ${f.concept}`:""; return `  ${i+1}. ${l}${c}`;}).join("\n")}`
     : "";
 
   return `Mustaqil ish uchun bob kontentini yarat.
@@ -295,20 +296,20 @@ JSON qaytargin:
 
 CONTENT BLOKLARI:
 1. Paragraf: {"type":"paragraph","text":"..."}
-   - FAKT/STATISTIKA в†’ TAHLIL в†’ XULOSA (har paragraf 3 qism)
-   - Misol: "2023-yil NASA ma'lumotiga ko'ra, COв‚‚ 421 ppm ga yetdi вЂ” bu 800 ming yil ichidagi eng yuqori..."
-   - Har paragraf YANGI g'oya вЂ” avvalgini boshqacha aytib yurish TA'QIQLANGAN
+   - FAKT/STATISTIKA → TAHLIL → XULOSA (har paragraf 3 qism)
+   - Misol: "2023-yil NASA ma'lumotiga ko'ra, CO₂ 421 ppm ga yetdi — bu 800 ming yil ichidagi eng yuqori..."
+   - Har paragraf YANGI g'oya — avvalgini boshqacha aytib yurish TA'QIQLANGAN
 
 2. Sarlavha: {"type":"heading","level":2,"text":"1.1. ..."}
 
 3. Formula (formula_count > 0, faqat aniq fan mavzusi):
    {"type":"formula","latex":"<yuqorida rejalashtirilgan latex>","display_text":"<inson o'qiydigan>","caption":"<nomi va mazmuni>","number":1}
    - Formuladan OLDIN 2-3 jumla kontekst, KEYIN 2-3 jumla tahlil
-   - FAQAT rejalashtirilgan formulalar вЂ” o'zboshimchalik bilan boshqa formula qo'shma
+   - FAQAT rejalashtirilgan formulalar — o'zboshimchalik bilan boshqa formula qo'shma
 
 4. Grafik (chart_count > 0):
    {"type":"chart","chartType":"${chapter.chart_type || "bar"}","title":"<yangi sarlavha>","labels":["..."],"values":[...],"unit":"","caption":"N-rasm. ...","number":1}
-   - Realistik raqamlar вЂ” mavzuga aniq aloqador
+   - Realistik raqamlar — mavzuga aniq aloqador
    - labels: 4-6 ta, qisqa (1-3 so'z)
    - GRAFIKDAN OLDIN 1-2 jumla, KEYIN 1-2 jumla tahlil
 
@@ -319,7 +320,7 @@ CONTENT BLOKLARI:
 SIFAT QOIDALARI:
 - ${lang} tilida, rasmiy akademik uslub
 - Mavzuning asosiy atamasi HADDAN ORTIQ TAKRORLANMASIN
-- TO'LDIRUVCHI IBORALAR minimal: "shuningdek", "shu bilan birga", "muhim rol o'ynaydi", "hisoblanadi" вЂ” har biridan max 1 ta
+- TO'LDIRUVCHI IBORALAR minimal: "shuningdek", "shu bilan birga", "muhim rol o'ynaydi", "hisoblanadi" — har biridan max 1 ta
 - Muallif ovozi: kuzatuv, taqqoslash, tanqidiy baho
 - Paragraf matni: LaTeX VA PASTKI CHIZIQ (_) BO'LMASIN
 - Faqat JSON qaytar`;
@@ -372,7 +373,7 @@ module.exports = {
   detectForbiddenIntroConclusion,
 };
 
-// в”Ђв”Ђв”Ђ FORMULA NORMALIZATSIYASI в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+// ─── FORMULA NORMALIZATSIYASI ──────────────────────────────
 // LaTeX o'zgaruvchi nomlari va format'idan qat'i nazar bir xil formulani aniqlash
 function normalizeFormula(latex) {
   if (!latex) return "";
@@ -380,42 +381,42 @@ function normalizeFormula(latex) {
   // LaTeX buyruqlarini olib tashlash
   n = n.replace(/\\(frac|cdot|times|sum|int|partial|nabla|sqrt|left|right|bigl|bigr|mathbf|mathrm|text|operatorname)\b/g, "");
   n = n.replace(/\\[a-z]+/g, "");          // boshqa buyruqlar
-  // Unicode matematik operatorlar (В· Г— в‹… Г·)
-  n = n.replace(/[В·Г—в‹…Г·в€—]/g, "");
+  // Unicode matematik operatorlar (· × ⋅ ÷)
+  n = n.replace(/[·×⋅÷∗]/g, "");
   n = n.replace(/[{}\\,;:\s]/g, "");        // qavslar, bo'shliqlar
   n = n.replace(/[_^]/g, "");                // sub/super indekslar
   return n;
 }
 
-// Formula "imzosi" вЂ” konsept tushib qolsa ham operatorlar to'plami
+// Formula "imzosi" — konsept tushib qolsa ham operatorlar to'plami
 function formulaSignature(latex) {
   if (!latex) return "";
   const n = normalizeFormula(latex);
-  // Operatorlar va son turi (= + - * / ^ в€« ОЈ)
+  // Operatorlar va son turi (= + - * / ^ ∫ Σ)
   const ops = (n.match(/[=+\-*/^]/g) || []).sort().join("");
   const nums = (n.match(/\d+/g) || []).length;
   return `ops:${ops}|n:${nums}|len:${n.length}`;
 }
 
-// в”Ђв”Ђв”Ђ CHART MAQSADI NORMALIZATSIYASI в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
-// Grafik MA'NOSI bo'yicha tekshirish вЂ” sarlavhasi farq qilsa ham
+// ─── CHART MAQSADI NORMALIZATSIYASI ─────────────────────────
+// Grafik MA'NOSI bo'yicha tekshirish — sarlavhasi farq qilsa ham
 function normalizeChartPurpose(chart) {
   if (!chart) return "";
   // Variable + chart type + labels + values diapazoni
   const labels = (chart.labels || []).map(l => String(l).toLowerCase().trim()).sort().join("|");
   const values = chart.values || [];
   const valRange = values.length ? `${Math.min(...values)}-${Math.max(...values)}` : "";
-  const title = String(chart.title || "").toLowerCase().replace(/[^a-z0-9Р°-СЏСћТ“Ті\s]/gi, "").trim();
+  const title = String(chart.title || "").toLowerCase().replace(/[^a-z0-9а-яўғҳ\s]/gi, "").trim();
   // 5 ta birinchi muhim so'z
   const titleWords = title.split(/\s+/).filter(w => w.length > 3).slice(0, 5).sort().join("|");
   return `t:${titleWords}|lbl:${labels}|rng:${valRange}|type:${chart.chartType||"bar"}`;
 }
 
-// в”Ђв”Ђв”Ђ PARAGRAF O'XSHASHLIGI (mazmun darajasida) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+// ─── PARAGRAF O'XSHASHLIGI (mazmun darajasida) ──────────────
 function normalizeParagraph(text) {
   if (!text) return "";
   return String(text).toLowerCase()
-    .replace(/[.,;:!?"'`В«В»()\[\]{}вЂ”вЂ“-]/g, " ")
+    .replace(/[.,;:!?"'`«»()\[\]{}—–-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -431,7 +432,7 @@ function paragraphSimilarity(textA, textB) {
   return union > 0 ? intersect / union : 0;
 }
 
-// в”Ђв”Ђв”Ђ ASOSIY BOB ICHIDA KIRISH/XULOSA ANIQLASH в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
+// ─── ASOSIY BOB ICHIDA KIRISH/XULOSA ANIQLASH ───────────────
 function detectForbiddenIntroConclusion(content, role) {
   if (role === "introduction" || role === "conclusion") return [];
   if (!Array.isArray(content)) return [];
