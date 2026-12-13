@@ -11,6 +11,7 @@ const { generatePresentation } = require("../generator/build");
 const { generateMustaqilIsh } = require("../mustaqil/generate");
 const { config } = require("../config");
 const { startProgress } = require("./progress");
+const liveProgress = require("../services/live-progress");
 
 let _bot = null;
 function init(bot) { _bot = bot; }
@@ -53,7 +54,8 @@ async function fulfillOrder(orderId) {
   // Jarayon ko'rsatkichi: bitta xabar, foiz va bosqich bilan yangilanadi
   const paid = !!order.payment_method && order.payment_method !== "free";
   const progress = await startProgress(_bot.api, order, { paid });
-  const onProgress = (pct, phase) => progress.update(pct, phase);
+  liveProgress.set(orderId, 0, "Ish boshlanmoqda...");
+  const onProgress = (pct, phase) => { liveProgress.set(orderId, pct, phase); return progress.update(pct, phase); };
 
   const outDir = path.join(__dirname, "..", "..", "output");
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
@@ -82,7 +84,7 @@ async function fulfillOrder(orderId) {
         studentName: order.student_name || "", studentGroup: order.student_group || "", titleInfo,
         llm: llmCfg, outFile, onProgress });
     }
-    await progress.update(95, "Fayl yuborilmoqda...");
+    await onProgress(95, "Fayl yuborilmoqda...");
 
     const caption = isMustaqil
       ? "📄 Mustaqil ishingiz tayyor!\n\n📌 Mavzu: " + order.topic + "\n📋 Sahifalar: " + (order.pages||15) + " ta"
@@ -122,10 +124,12 @@ async function fulfillOrder(orderId) {
     }
 
     updateOrder(orderId, { status: "done", file_path: outFile, file_id: fileId || null });
+    liveProgress.clear(orderId);
     await progress.complete();
     console.log(`[fulfill] #${orderId} muvaffaqiyatli yetkazildi (provider=${res.usedProvider || llmProvider})`);
   } catch (e) {
     updateOrder(orderId, { status: "failed" });
+    liveProgress.clear(orderId);
     console.error(`[fulfill] #${orderId} GENERATSIYA XATOSI:`, e.message);
     const shown = await progress.fail().catch(() => false);
     if (!shown) {
