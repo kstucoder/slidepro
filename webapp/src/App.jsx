@@ -35,8 +35,8 @@ export default function App() {
       tg.ready();
       tg.expand();
       // Ilova o'z oq-kulrang fonida: Telegram sarlavhasi ham shu rangda
-      try { tg.setHeaderColor("#f5f6fa"); } catch (_) {}
-      try { tg.setBackgroundColor("#f5f6fa"); } catch (_) {}
+      try { tg.setHeaderColor("#e3f6ef"); } catch (_) {}
+      try { tg.setBackgroundColor("#e6f4ef"); } catch (_) {}
       try { tg.setBottomBarColor && tg.setBottomBarColor("#ffffff"); } catch (_) {}
     }
     if (!initData()) { setError({ status: "no_tg" }); return; }

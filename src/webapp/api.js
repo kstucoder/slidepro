@@ -42,7 +42,43 @@ function orderView(o) {
   return v;
 }
 
-// deps: { botToken, api (bot.api), botUsername(): string, maxAgeSec?, perMinute?, checkoutDeps? }
+// Telegram profil rasmi: Bot API orqali olinadi va qisqa vaqt xotirada saqlanadi.
+// Fayl manzilida bot tokeni bo'ladi, shuning uchun rasm faqat server orqali beriladi.
+const AVATAR_TTL_MS = 6 * 3600 * 1000;
+const AVATAR_MAX_BYTES = 1024 * 1024;
+
+function createAvatarLoader(deps) {
+  const cache = new Map(); // userId -> { at, buf?, type? }
+  const fetchFile = deps.fetchFile || (async (filePath) => {
+    const r = await fetch("https://api.telegram.org/file/bot" + deps.botToken + "/" + filePath);
+    if (!r.ok) throw new Error("telegram file " + r.status);
+    return Buffer.from(await r.arrayBuffer());
+  });
+  return async function load(userId) {
+    const hit = cache.get(userId);
+    if (hit && Date.now() - hit.at < AVATAR_TTL_MS) return hit;
+    let entry = { at: Date.now() };
+    const api = deps.api;
+    if (api && typeof api.getUserProfilePhotos === "function" && typeof api.getFile === "function") {
+      const r = await api.getUserProfilePhotos(userId, { limit: 1 });
+      const sizes = r && Array.isArray(r.photos) && r.photos[0];
+      if (sizes && sizes.length) {
+        // Kichik, lekin aniq ko'rinadigan o'lcham (odatda 160 yoki 320 px)
+        const pick = sizes.find((s) => s.width >= 160) || sizes[sizes.length - 1];
+        const f = await api.getFile(pick.file_id);
+        if (f && f.file_path && (!f.file_size || f.file_size <= AVATAR_MAX_BYTES)) {
+          const buf = await fetchFile(f.file_path);
+          if (buf && buf.length && buf.length <= AVATAR_MAX_BYTES) entry = { at: Date.now(), buf, type: "image/jpeg" };
+        }
+      }
+    }
+    if (cache.size > 1000) cache.clear();
+    cache.set(userId, entry);
+    return entry;
+  };
+}
+
+// deps: { botToken, api (bot.api), botUsername(): string, maxAgeSec?, perMinute?, checkoutDeps?, fetchFile? }
 function createApiRouter(deps) {
   const router = express.Router();
   const allow = rateLimiter({ perMinute: deps.perMinute || 60 });
@@ -51,6 +87,7 @@ function createApiRouter(deps) {
   const uploadLimit = rateLimiter({ perMinute: 6 });
   const botUsername = () => { try { return deps.botUsername ? deps.botUsername() : ""; } catch (_) { return ""; } };
   const coDeps = () => ({ ...(deps.checkoutDeps || {}), botUsername: botUsername() });
+  const loadAvatar = createAvatarLoader(deps);
 
   // Buyurtma tanasida yuklangan matn bo'lishi mumkin: shu yo'lga kattaroq chegara
   const jsonSmall = express.json({ limit: "100kb" });
@@ -78,7 +115,8 @@ function createApiRouter(deps) {
     const u = req.tgUser;
     db.upsertUser(u.id, u.username, u.first_name);
     res.json({
-      user: { id: u.id, username: u.username || "", firstName: u.first_name || "" },
+      user: { id: u.id, username: u.username || "", firstName: u.first_name || "", lastName: u.last_name || "",
+        photoUrl: typeof u.photo_url === "string" && /^https:\/\//.test(u.photo_url) ? u.photo_url : "" },
       isAdmin: access.isAdmin(u.id),
       isSuperAdmin: access.isSuperAdmin(u.id),
       isFree: access.isFree(u.id),
@@ -91,6 +129,19 @@ function createApiRouter(deps) {
       helpSteps: info.HELP_STEPS,
       startParam: req.startParam,
     });
+  });
+
+  // Profil rasmi (Telegram akkauntidagi). Rasm bo'lmasa yoki yopiq bo'lsa 404.
+  router.get("/avatar", async (req, res) => {
+    try {
+      const a = await loadAvatar(req.tgUser.id);
+      if (!a.buf) return res.status(404).json({ error: "no_photo" });
+      res.set("content-type", a.type).set("cache-control", "private, max-age=3600").send(a.buf);
+    } catch (e) {
+      const msg = String((e && e.message) || e).replace(/bot\d+:[\w-]+/g, "bot***");
+      console.error("[api] avatar:", msg);
+      res.status(404).json({ error: "no_photo" });
+    }
   });
 
   router.get("/prices", (req, res) => {

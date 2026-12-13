@@ -1,6 +1,7 @@
 import React from "react";
 import { Icon } from "./icons.jsx";
 import { fmt, dateText } from "./format.js";
+import { loadAvatar } from "./api.js";
 
 // Holat belgisi rangi
 export function tone(status) {
@@ -57,4 +58,24 @@ export function SectionHead({ title, tag, action }) {
       {action}
     </div>
   );
+}
+
+// Profil rasmi: Telegram akkauntidagi rasm, bo'lmasa bosh harflar.
+export function Avatar({ user, size = 44, onClick }) {
+  const [src, setSrc] = React.useState("");
+  const [broken, setBroken] = React.useState(false);
+  React.useEffect(() => {
+    let alive = true;
+    loadAvatar().then((url) => { if (alive) setSrc(url || (user && user.photoUrl) || ""); });
+    return () => { alive = false; };
+  }, [user && user.photoUrl]);
+  const initials = ((user && user.firstName) || "S").slice(0, 1).toUpperCase()
+    + ((user && user.lastName) || "").slice(0, 1).toUpperCase();
+  const style = { width: size, height: size, borderRadius: size / 2, fontSize: Math.round(size * 0.36) };
+  const inner = src && !broken
+    ? <img src={src} alt="" onError={() => setBroken(true)} />
+    : initials;
+  return onClick
+    ? <button className="avatar tap" style={style} onClick={onClick} aria-label="Profil">{inner}</button>
+    : <span className="avatar" style={style}>{inner}</span>;
 }

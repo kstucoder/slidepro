@@ -19,10 +19,19 @@ const { createApp } = require("../src/server");
 const { signInitData } = require("../src/webapp/auth");
 
 const sent = [];
-const fakeApi = { sendDocument: async (chatId, file, opts) => { sent.push({ chatId, file, opts }); return {}; } };
+const fakeApi = {
+  sendDocument: async (chatId, file, opts) => { sent.push({ chatId, file, opts }); return {}; },
+  // Profil rasmi: faqat OTHER foydalanuvchida rasm bor
+  getUserProfilePhotos: async (id) => (id === OTHER
+    ? { total_count: 1, photos: [[{ file_id: "small", width: 160, height: 160 }, { file_id: "big", width: 640, height: 640 }]] }
+    : { total_count: 0, photos: [] }),
+  getFile: async (fileId) => ({ file_id: fileId, file_path: "photos/" + fileId + ".jpg", file_size: 4 }),
+};
+const fetchedFiles = [];
+const fetchFile = async (p) => { fetchedFiles.push(p); return Buffer.from([0xff, 0xd8, 0xff, 0xd9]); };
 const dist = fs.mkdtempSync(path.join(os.tmpdir(), "webapp-dist-"));
 fs.writeFileSync(path.join(dist, "index.html"), "<!doctype html><title>SlidePro</title>");
-const app = createApp({ webapp: { api: fakeApi, botUsername: () => "slide_test_bot" }, distDir: dist });
+const app = createApp({ webapp: { api: fakeApi, botUsername: () => "slide_test_bot", fetchFile }, distDir: dist });
 
 let base, server;
 test.before(async () => {
@@ -126,4 +135,32 @@ test("/app: ilova sahifasi va ichki yo'llar index.html qaytaradi; /health o'zgar
   const h = await fetch(base + "/health");
   assert.equal((await h.json()).ok, true);
   assert.equal((await call("GET", "/api/nope")).status, 404);
+});
+
+test("/api/avatar: Telegram profil rasmi, rasm yo'q bo'lsa 404, kesh ishlaydi", async () => {
+  const none = await call("GET", "/api/avatar", { id: USER });
+  assert.equal(none.status, 404);
+  assert.equal(none.json.error, "no_photo");
+  const r = await fetch(base + "/api/avatar", { headers: { authorization: "tma " + initFor(OTHER) } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-type"), /image\/jpeg/);
+  assert.match(r.headers.get("cache-control"), /private/);
+  assert.equal(Buffer.from(await r.arrayBuffer()).length, 4);
+  assert.deepEqual(fetchedFiles, ["photos/small.jpg"]);
+  await call("GET", "/api/avatar", { id: OTHER });
+  assert.equal(fetchedFiles.length, 1, "ikkinchi marta keshdan beriladi");
+  assert.equal((await call("GET", "/api/avatar", { auth: null })).status, 401);
+});
+
+test("/api/me: photoUrl faqat https bo'lsa beriladi", async () => {
+  const good = await call("GET", "/api/me", { auth: "tma " + signInitData({
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    user: { id: USER, first_name: "U", photo_url: "https://t.me/i/userpic/320/a.jpg" },
+  }, TOKEN) });
+  assert.equal(good.json.user.photoUrl, "https://t.me/i/userpic/320/a.jpg");
+  const bad = await call("GET", "/api/me", { auth: "tma " + signInitData({
+    auth_date: String(Math.floor(Date.now() / 1000)),
+    user: { id: USER, first_name: "U", photo_url: "javascript:alert(1)" },
+  }, TOKEN) });
+  assert.equal(bad.json.user.photoUrl, "");
 });

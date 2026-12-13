@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { api } from "../api.js";
 import { notify } from "../tg.js";
 import { Icon } from "../icons.jsx";
-import { SectionHead } from "../ui.jsx";
+import { Avatar, SectionHead } from "../ui.jsx";
 
 const EXAMPLES = {
   university: "Masalan: Qarshi davlat texnika universiteti",
@@ -19,7 +19,6 @@ export default function Profile({ me, onSaved }) {
   const [state, setState] = useState("idle"); // idle | saving | saved | error
 
   const changed = me.profileFields.some((f) => (values[f.key] || "") !== (me.profile[f.key] || ""));
-  const initials = (me.user.firstName || "S").slice(0, 1).toUpperCase();
 
   const save = async () => {
     setState("saving");
@@ -41,7 +40,7 @@ export default function Profile({ me, onSaved }) {
     <div className="screen">
       <div className="top-row">
         <div><p className="eyebrow">Profil</p><h1 className="title">{me.user.firstName || "Ma'lumotlarim"}</h1></div>
-        <span className="avatar">{initials}</span>
+        <Avatar user={me.user} size={56} />
       </div>
 
       <section className="section">
