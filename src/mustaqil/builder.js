@@ -402,7 +402,8 @@ function buildReja(chapters, meta, L = labelsFor(meta && meta.language)) {
         font: FONT, size: FONT_SIZE, color: BLACK,
         bold: item.level === 1,
       })],
-      spacing: { line: 300 },
+      // Rejada qatorlar orasi kengroq: 1,5 interval + har banddan keyin 6 mm
+      spacing: { line: 360, after: mm(6) },
       indent: item.level === 2 ? { left: mm(10) } : undefined,
     }));
   });
