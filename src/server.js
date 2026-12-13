@@ -14,6 +14,14 @@ const WEBAPP_DIST = path.join(__dirname, "..", "webapp", "dist");
 function createApp({ webapp = null, distDir = WEBAPP_DIST } = {}) {
   const app = express();
   app.disable("x-powered-by");
+
+  // Mini App API o'z tana chegaralari bilan (buyurtma matni, chek rasmi), shuning uchun
+  // umumiy JSON o'quvchidan oldin ulanadi
+  if (webapp) {
+    const { createApiRouter } = require("./webapp/api");
+    app.use("/api", createApiRouter({ botToken: config.botToken, ...webapp }));
+  }
+
   // inPAY imzosi xom tana ustida tekshiriladi, shuning uchun uni saqlab qo'yamiz
   app.use(express.json({ limit: "100kb", verify: (req, _res, buf) => { req.rawBody = buf.toString("utf8"); } }));
   app.use(express.urlencoded({ extended: true }));
@@ -25,9 +33,6 @@ function createApp({ webapp = null, distDir = WEBAPP_DIST } = {}) {
   app.post("/payments/inpay", (req, res) => inpay.webhook(req, res));
 
   if (webapp) {
-    const { createApiRouter } = require("./webapp/api");
-    app.use("/api", createApiRouter({ botToken: config.botToken, ...webapp }));
-
     const index = path.join(distDir, "index.html");
     // Fayl nomlarida hash bor: uzoq keshlanadi; index.html esa har safar yangidan
     app.use("/app/assets", express.static(path.join(distDir, "assets"), { immutable: true, maxAge: "30d", fallthrough: false }));

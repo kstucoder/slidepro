@@ -16,6 +16,7 @@ const { startServer } = require("./server");
 const access = require("./services/access");
 const ordersSvc = require("./services/orders");
 const info = require("./services/info");
+const checkout = require("./services/checkout");
 const { recoverStuckOrders } = require("./payments/order-recovery");
 const { startBackups } = require("./backup");
 
@@ -1027,31 +1028,14 @@ async function handleReceipt(ctx, receipt) {
   if (!order) return ctx.reply("Buyurtma topilmadi. /start bilan qaytadan.");
   db.updateOrder(orderId, { status:"awaiting_approval" });
   ctx.session.step = "idle";
-  const isMustaqil = order.work_type === "mustaqil";
-  const cap = (isMustaqil ? "📝 Mustaqil ish cheki" : "🧾 Taqdimot cheki")+"\n\n"+
-    "Buyurtma: #"+orderId+"\nMavzu: "+order.topic+"\n"+
-    (isMustaqil ? "Sahifalar: "+(order.pages||"?")+"\n" : "Slaydlar: "+(order.slides||"?")+"\n")+
-    "Summa: "+formatAmount(order.amount)+" "+currency()+"\n"+
-    "Talaba: "+(order.student_name||"—")+" "+(order.student_group||"")+"\n"+
-    "Foydalanuvchi: "+(ctx.from.first_name||"")+" (@"+(ctx.from.username||"—")+", id:"+ctx.from.id+")";
   const kb = new InlineKeyboard().text("✅ Tasdiqlash","approve:"+orderId).text("❌ Rad etish","reject:"+orderId);
-  const adminIds = [...new Set([...config.adminIds, ...db.listAdmins().map(a=>a.tg_id)])];
-  let notified = false;
-  for (const admin of adminIds) {
-    try {
-      if (receipt.kind === "photo") await bot.api.sendPhoto(admin, receipt.fileId, { caption: cap, reply_markup: kb });
-      else await bot.api.sendDocument(admin, receipt.fileId, { caption: cap, reply_markup: kb });
-      notified=true;
-    }
-    catch(e) { console.error("[photo] admin "+admin+" xato:", e.message); }
-  }
+  await checkout.notifyReceipt(bot.api, db.getOrder(orderId), ctx.from, receipt);
   if (isAdmin(ctx.from.id)) {
     await ctx.reply("✅ Chek qabul qilindi.", { reply_markup: mainMenu(ctx.from.id) });
     await ctx.reply("Admin sifatida #"+orderId+" ni tasdiqlashingiz mumkin:", { reply_markup: kb });
   } else {
     await ctx.reply("✅ Chek qabul qilindi. Administrator tasdiqlaydi ⏳", { reply_markup: mainMenu(ctx.from.id) });
   }
-  if (!notified) console.error("[photo] DIQQAT: adminlarga yuborilmadi. ids="+JSON.stringify(adminIds));
 }
 
 // ── TASDIQLASH / RAD ───────────────────────────────────────
