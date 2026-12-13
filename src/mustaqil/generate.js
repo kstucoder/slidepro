@@ -23,7 +23,7 @@ const { renderDiagram } = require("./blocksxema");
 const { buildDocument, stripBob } = require("./builder");
 const { parseLatex }    = require("./omml");
 const { labelsFor }     = require("./labels");
-const { allocateDrawings, ensureDrawings, ensureCitations, qualityPass, syncHeadingNumbers, flattenIntroConclusion, ensureMainChapters, formatReference } = require("./finalize");
+const { allocateDrawings, ensureDrawings, ensureCitations, qualityPass, syncHeadingNumbers, flattenIntroConclusion, ensureMainChapters, formatReference, dedupeReferences } = require("./finalize");
 const { estimatePages, countPagesWithLibreOffice, trimParagraphs, WORDS_PER_FULL_PAGE } = require("./pagefit");
 
 // ── LLM chaqiruv (anthropic → openai failover) ─────────────
@@ -321,8 +321,8 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   ["student_name", "student_group", "supervisor"].forEach(k => {
     if (/^(f\.?i\.?sh\.?|—|-|o'qituvchi|shahar)$/i.test(String(outline.meta[k] || "").trim())) outline.meta[k] = "";
   });
-  outline.references = (Array.isArray(outline.references) ? outline.references : [])
-    .map(r => formatReference(r).replace(/^\s*\[?\d+[\].)]\s*/, "").trim()).filter(Boolean);
+  outline.references = dedupeReferences((Array.isArray(outline.references) ? outline.references : [])
+    .map(r => formatReference(r).replace(/^\s*\[?\d+[\].)]\s*/, "").trim()));
   const drawPlan = allocateDrawings(outline, pages);
   console.log("[mustaqil] chizmalar rejasi:", drawPlan.target, "ta (grafik", drawPlan.charts + ", blok-sxema", drawPlan.diagrams + ")");
 
@@ -587,6 +587,8 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
       const snapshot = JSON.stringify(chapters);
       const removed = trimParagraphs(chapters, Math.round(WORDS_PER_FULL_PAGE / 2));
       if (!removed) break;
+      // olib tashlangan paragrafda manbaning yagona [n] havolasi bo'lgan bo'lishi mumkin
+      ensureCitations(chapters, refs.length);
       renumberMedia(chapters);
       const next = await count();
       if (next < pages) {               // juda ko'p qisqardi — qaytaramiz
