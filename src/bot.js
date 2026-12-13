@@ -4,7 +4,9 @@ const path = require("path");
 const { Bot, session, InlineKeyboard, Keyboard, InputFile } = require("grammy");
 const { config, assertConfig } = require("./config");
 const db = require("./db");
-const { calcPrice, calcMustaqilPrice, currency, formatAmount } = require("./pricing");
+const { calcPrice, calcMustaqilPrice, priceSettings, currency, formatAmount } = require("./pricing");
+const menus = require("./menus");
+const { BTN } = menus;
 const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
 const inpay = require("./payments/inpay");
@@ -28,15 +30,13 @@ const isAdmin = (id) => isSuperAdmin(id) || db.isDbAdmin(id);
 const isFree = (id) => isAdmin(id) || db.isFreeUser(id);
 
 // ── MENYULAR ───────────────────────────────────────────────
-function mainMenu(id) {
-  const kb = new Keyboard()
-    .text("🎨 Taqdimot yaratish").row()
-    .text("📝 Mustaqil ish yaratish").row()
-    .text("📂 Mening buyurtmalarim").text("ℹ️ Yordam").row();
-  if (isFree(id) && !isAdmin(id)) kb.text("🎁 Bepul rejim").row();
-  if (isAdmin(id)) kb.text("🛠 Admin panel").row();
+function keyboardFrom(rows) {
+  const kb = new Keyboard();
+  rows.forEach((r, i) => { if (i) kb.row(); for (const t of r) kb.text(t); });
   return kb.resized();
 }
+function mainMenu(id) { return keyboardFrom(menus.mainMenuRows({ isAdmin: isAdmin(id) })); }
+function flowMenu() { return keyboardFrom(menus.flowMenuRows()); }
 function slidesInline() {
   return new InlineKeyboard()
     .text("8","slides:8").text("10","slides:10").row()
@@ -73,7 +73,7 @@ function paymentMethodsInline() {
 }
 
 // ── /start ─────────────────────────────────────────────────
-bot.command("start", async (ctx) => {
+async function sendStart(ctx) {
   db.upsertUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
   ctx.session.step = "idle"; ctx.session.draft = {};
   const freeNote = isFree(ctx.from.id) ? "\n\n🎁 Sizda <b>bepul foydalanish</b> huquqi bor!" : "";
@@ -83,114 +83,372 @@ bot.command("start", async (ctx) => {
     "Mavzu bering — siz uchun professional hujjat tayyorlayman."+freeNote+"\n\nMenyudan tanlang 👇",
     { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) }
   );
-});
-bot.command("cancel", async (ctx) => {
+}
+bot.command("start", sendStart);
+
+// Jarayonni bekor qilish: karta orqali yaratilgan, hali to'lanmagan buyurtma ham bekor bo'ladi
+function dropPendingOrder(ctx) {
+  const id = ctx.session.draft && ctx.session.draft.orderId;
+  if (!id) return;
+  const o = db.getOrder(id);
+  if (o && o.status === "awaiting_payment" && o.payment_method === "manual") db.updateOrder(id, { status:"cancelled" });
+  delete ctx.session.draft.orderId;
+}
+async function cancelFlow(ctx) {
+  dropPendingOrder(ctx);
   ctx.session.step = "idle"; ctx.session.draft = {};
-  await ctx.reply("Bekor qilindi.", { reply_markup: mainMenu(ctx.from.id) });
-});
+  await ctx.reply("Bekor qilindi. Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
+}
+bot.command("cancel", cancelFlow);
 bot.command("id", async (ctx) => {
   await ctx.reply("Sizning Telegram ID: <code>"+ctx.from.id+"</code>", { parse_mode:"HTML" });
 });
 
 // ── ASOSIY MENYU ───────────────────────────────────────────
-bot.hears("🎨 Taqdimot yaratish", async (ctx) => {
+bot.hears(BTN.taqdimot, async (ctx) => {
+  db.upsertUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
   ctx.session.step = "await_topic"; ctx.session.draft = { workType:"taqdimot" };
-  await ctx.reply("📝 Taqdimot mavzusini yozing:");
+  await ctx.reply("📝 Taqdimot mavzusini yozing:", { reply_markup: flowMenu() });
 });
 
-bot.hears("📝 Mustaqil ish yaratish", async (ctx) => {
+bot.hears(BTN.mustaqil, async (ctx) => {
+  db.upsertUser(ctx.from.id, ctx.from.username, ctx.from.first_name);
   ctx.session.step = "await_topic"; ctx.session.draft = { workType:"mustaqil" };
-  await ctx.reply("📝 Mustaqil ish mavzusini yozing:");
+  await ctx.reply("📝 Mustaqil ish mavzusini yozing:", { reply_markup: flowMenu() });
 });
 
-bot.hears("🎁 Bepul rejim", async (ctx) => {
-  await ctx.reply("🎁 Sizda bepul huquq bor. Taqdimot yoki mustaqil ish yaratishni tanlang.");
+// Eski "Bepul rejim" tugmasi: telefonida eski klaviatura qolganlar uchun
+bot.hears(BTN.oldFree, sendStart);
+
+bot.hears(BTN.cancel, async (ctx) => {
+  if (menus.isFlowStep(ctx.session.step)) return cancelFlow(ctx);
+  ctx.session.step = "idle";
+  await ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
 });
 
-bot.hears("📂 Mening buyurtmalarim", async (ctx) => {
+bot.hears(BTN.back, async (ctx) => {
+  const step = ctx.session.step;
+  if (!menus.isFlowStep(step)) {
+    ctx.session.step = "idle";
+    return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
+  }
+  const prev = menus.prevStep(step, ctx.session.draft.workType);
+  if (!prev) return cancelFlow(ctx);
+  if (step === "await_receipt") dropPendingOrder(ctx);
+  return askStep(ctx, prev);
+});
+
+async function showMyOrders(ctx) {
   const orders = db.listOrdersByUser(ctx.from.id, 10);
-  if (!orders.length) return ctx.reply("Sizda hali buyurtmalar yo'q.");
+  if (!orders.length) return ctx.reply("Sizda hali buyurtmalar yo'q.", { reply_markup: mainMenu(ctx.from.id) });
   const lines = orders.map((o) => {
     const type = o.work_type === "mustaqil" ? "📝" : "🎨";
-    const cnt = o.work_type === "mustaqil" ? (o.pages||"?")+"bet" : (o.slides||"?")+"sl";
+    const cnt = o.work_type === "mustaqil" ? (o.pages||"?")+" bet" : (o.slides||"?")+" slayd";
     return type+" #"+o.id+" — "+esc((o.topic||"").slice(0,30))+" ("+cnt+") — "+statusLabel(o.status);
   });
-  await ctx.reply("📂 Buyurtmalaringiz:\n\n"+lines.join("\n"), { parse_mode:"HTML" });
+  const kb = new InlineKeyboard();
+  let n = 0;
+  for (const o of orders) {
+    if (o.status !== "done" || !(o.file_id || (o.file_path && fs.existsSync(o.file_path)))) continue;
+    kb.text("📥 #"+o.id+" ni yuklab olish", "dl:"+o.id); if (++n % 2 === 0) kb.row();
+  }
+  await ctx.reply("📂 <b>Buyurtmalaringiz:</b>\n\n"+lines.join("\n")+
+    (n ? "\n\nTayyor faylni qayta olish uchun tugmani bosing 👇" : ""),
+    { parse_mode:"HTML", reply_markup: n ? kb : undefined });
+}
+bot.hears(BTN.orders, showMyOrders);
+bot.command("orders", showMyOrders);
+
+// Tayyor faylni qayta yuborish (egasiga yoki adminga)
+async function sendOrderFile(chatId, order) {
+  const cap = "#"+order.id+" — "+(order.topic||"").slice(0,200);
+  if (order.file_id) return bot.api.sendDocument(chatId, order.file_id, { caption: cap });
+  if (order.file_path && fs.existsSync(order.file_path)) return bot.api.sendDocument(chatId, new InputFile(order.file_path), { caption: cap });
+  throw new Error("fayl saqlanmagan");
+}
+bot.callbackQuery(/^dl:(\d+)$/, async (ctx) => {
+  const order = db.getOrder(parseInt(ctx.match[1],10));
+  if (!order || (order.user_tg_id !== ctx.from.id && !isAdmin(ctx.from.id)))
+    return ctx.answerCallbackQuery({ text:"Buyurtma topilmadi", show_alert:true });
+  if (order.status !== "done") return ctx.answerCallbackQuery({ text:"Fayl hali tayyor emas", show_alert:true });
+  await ctx.answerCallbackQuery("Yuborilmoqda...");
+  try { await sendOrderFile(ctx.from.id, order); }
+  catch (e) { await ctx.reply("⚠️ Faylni topib bo'lmadi. Admin bilan bog'laning."); }
 });
 
-bot.hears("ℹ️ Yordam", async (ctx) => {
+bot.hears(BTN.prices, async (ctx) => {
+  const p = priceSettings();
+  await ctx.reply(menus.pricesText({ ...p, currency: currency(), isFree: isFree(ctx.from.id) }),
+    { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) });
+});
+
+// Aloqa: admin kiritgan username; bo'lmasa bosh adminning username'i
+function supportUsername() {
+  const set = db.getSetting("support_username", "");
+  if (set) return set;
+  for (const id of config.adminIds) {
+    const u = db.getUser(id);
+    if (u && u.username) return u.username;
+  }
+  return "";
+}
+bot.hears(BTN.contact, async (ctx) => {
+  const u = supportUsername();
+  if (!u) return ctx.reply("📞 Aloqa manzili hali kiritilmagan. Birozdan keyin qayta urinib ko'ring.");
+  await ctx.reply("📞 Savol yoki muammo bo'lsa, adminga yozing:\n\n@"+esc(u),
+    { parse_mode:"HTML", reply_markup: new InlineKeyboard().url("✍️ Adminga yozish", "https://t.me/"+u) });
+});
+
+async function showHelp(ctx) {
   await ctx.reply(
     "ℹ️ <b>Qanday ishlaydi:</b>\n\n"+
     "🎨 <b>Taqdimot</b> (.pptx):\n"+
     "  Mavzu → Slaydlar soni → Til → Ism+Guruh → Kontent → To'lov → Fayl\n\n"+
     "📝 <b>Mustaqil ish</b> (.docx, GOST formati):\n"+
     "  Mavzu → Sahifalar → Til → Ism+Guruh → Kontent → To'lov → Fayl\n\n"+
-    "📌 Formulalar, grafiklar, jadvallar avtomatik qo'shiladi.\n\n"+
-    "/cancel — bekor qilish\n/id — Telegram ID",
+    "📌 Formulalar, grafiklar, jadvallar avtomatik qo'shiladi.\n"+
+    "⬅️ Orqaga — oldingi qadamga qaytish, ❌ Bekor qilish — buyurtmani to'xtatish.\n\n"+
+    "📂 Buyurtmalarim — tayyor faylni qayta yuklab olish.\n"+
+    "/start — bosh menyu\n/id — Telegram ID",
     { parse_mode:"HTML" }
   );
-});
+}
+bot.hears(BTN.help, showHelp);
+bot.command("help", showHelp);
 
 // ── ADMIN PANEL ────────────────────────────────────────────
-bot.hears("🛠 Admin panel", async (ctx) => {
+bot.hears(BTN.admin, async (ctx) => {
   if (!isAdmin(ctx.from.id)) return;
+  ctx.session.step = "idle";
   await ctx.reply("🛠 <b>Admin panel</b>", { parse_mode:"HTML", reply_markup: adminMain(ctx.from.id) });
 });
 
 function adminMain(id) {
   const kb = new InlineKeyboard()
-    .text("📊 Buyurtmalar","adm:orders").row()
-    .text("💳 To'lov usullari","adm:pay").row()
-    .text("🤖 AI — Taqdimot","adm:provider").row()
-    .text("📝 AI — Mustaqil ish","adm:mustaqil_provider").row()
-    .text("💰 Narx","adm:price").text("💳 Karta","adm:card").row()
-    .text("🎁 Bepul users","adm:free").row();
-  if (isSuperAdmin(id)) kb.text("👥 Adminlar","adm:admins").row();
-  return kb;
+    .text("📈 Statistika","adm:stats").text("📊 Buyurtmalar","adm:orders").row()
+    .text("🔍 Buyurtma topish","adm:find");
+  if (isSuperAdmin(id)) kb.text("📣 Hammaga xabar","adm:bc");
+  kb.row()
+    .text("💰 Narxlar","adm:price").text("💳 To'lov","adm:pay").row()
+    .text("🤖 AI sozlamalari","adm:ai").text("📞 Aloqa","adm:support").row()
+    .text("🎁 Bepul users","adm:free");
+  if (isSuperAdmin(id)) kb.text("👥 Adminlar","adm:admins");
+  return kb.row();
 }
+const backToPanel = () => new InlineKeyboard().text("⬅️ Orqaga","adm:back");
+// Admin matn kutayotgan qadamni bekor qilish tugmasi
+const inputCancel = () => new InlineKeyboard().text("❌ Bekor qilish","adm:inputcancel");
+bot.callbackQuery("adm:inputcancel", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  ctx.session.step = "idle"; delete ctx.session.draft.broadcast;
+  await ctx.answerCallbackQuery("Bekor qilindi");
+  try { await ctx.editMessageText("❌ Bekor qilindi.", { reply_markup: backToPanel() }); } catch(_){}
+});
 
-// --- Buyurtmalar ---
+// --- Statistika ---
+const TZ_OFFSET_MIN = parseInt(process.env.TZ_OFFSET_MIN || "300", 10) || 300;
+bot.callbackQuery("adm:stats", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery();
+  const today = menus.dayStart(Date.now(), TZ_OFFSET_MIN);
+  const s = {
+    today: db.statsSince(today),
+    week: db.statsSince(today - 6*86400000),
+    all: db.statsSince(0),
+    pending: db.countOrdersByStatuses(["awaiting_approval"]),
+    failed: db.countOrdersByStatuses(["failed"]),
+  };
+  await ctx.editMessageText(menus.statsText(s, currency()), { parse_mode:"HTML", reply_markup: new InlineKeyboard()
+    .text("🔄 Yangilash","adm:stats:r").row().text("⬅️ Orqaga","adm:back") });
+});
+bot.callbackQuery("adm:stats:r", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery("Yangilandi");
+  const today = menus.dayStart(Date.now(), TZ_OFFSET_MIN);
+  const s = {
+    today: db.statsSince(today), week: db.statsSince(today - 6*86400000), all: db.statsSince(0),
+    pending: db.countOrdersByStatuses(["awaiting_approval"]), failed: db.countOrdersByStatuses(["failed"]),
+  };
+  try {
+    await ctx.editMessageText(menus.statsText(s, currency()), { parse_mode:"HTML", reply_markup: new InlineKeyboard()
+      .text("🔄 Yangilash","adm:stats:r").row().text("⬅️ Orqaga","adm:back") });
+  } catch(_){} // o'zgarmagan bo'lsa Telegram xato beradi
+});
+
+// --- Buyurtmalar (filtr + sahifalash + har biriga tugma) ---
 bot.callbackQuery("adm:orders", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText("📊 <b>Buyurtmalar</b>", { parse_mode:"HTML", reply_markup: new InlineKeyboard()
-    .text("✅ Tasdiqlangan","adm:ord:done").row()
-    .text("⏳ Tasdiqlanmagan","adm:ord:pending").row()
-    .text("📋 Hammasi","adm:ord:all").row()
-    .text("⬅️ Orqaga","adm:back") });
+  const kb = new InlineKeyboard();
+  for (const [k, f] of Object.entries(menus.ORDER_FILTERS))
+    kb.text(f.title+" ("+db.countOrders(f.statuses)+")","adm:ol:"+k+":0").row();
+  kb.text("⬅️ Orqaga","adm:back");
+  await ctx.editMessageText("📊 <b>Buyurtmalar</b>", { parse_mode:"HTML", reply_markup: kb });
 });
-bot.callbackQuery(/^adm:ord:(done|pending|all)$/, async (ctx) => {
+function orderLine(o) {
+  const type = o.work_type==="mustaqil" ? "📝" : "🎨";
+  const cnt = o.work_type==="mustaqil" ? (o.pages||"?")+" bet" : (o.slides||"?")+" sl";
+  return type+" #"+o.id+" | "+statusLabel(o.status)+" | "+cnt+" | "+formatAmount(o.amount||0)+"\n   "+esc((o.topic||"").slice(0,40));
+}
+bot.callbackQuery(/^adm:ol:(\w+):(\d+)$/, async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
-  const kind = ctx.match[1];
-  let orders;
-  if (kind==="done") orders = db.listOrdersByStatuses(["paid","generating","done"],20);
-  else if (kind==="pending") orders = db.listOrdersByStatuses(["awaiting_payment","awaiting_approval","rejected","failed"],20);
-  else orders = db.listRecentOrders(20);
-  const body = orders.length
-    ? orders.map((o) => {
-        const type = o.work_type==="mustaqil" ? "📝" : "🎨";
-        const cnt = o.work_type==="mustaqil" ? (o.pages||"?")+"bet" : (o.slides||"?")+"sl";
-        return type+" #"+o.id+" | "+statusLabel(o.status)+" | "+cnt+" | "+formatAmount(o.amount)+"\n   "+esc((o.topic||"").slice(0,40));
-      }).join("\n")
-    : "Bo'sh.";
-  await ctx.editMessageText(body, { parse_mode:"HTML", reply_markup: new InlineKeyboard().text("⬅️ Orqaga","adm:orders") });
+  const key = ctx.match[1], f = menus.ORDER_FILTERS[key];
+  if (!f) return;
+  const pi = menus.pageInfo(db.countOrders(f.statuses), parseInt(ctx.match[2],10), 8);
+  const orders = db.listOrdersPage(f.statuses, 8, pi.offset);
+  const kb = new InlineKeyboard();
+  orders.forEach((o, i) => { kb.text("#"+o.id, "adm:o:"+o.id+":"+key+":"+pi.page); if (i % 4 === 3) kb.row(); });
+  kb.row();
+  if (pi.hasPrev) kb.text("◀️","adm:ol:"+key+":"+(pi.page-1));
+  if (pi.pages > 1) kb.text((pi.page+1)+"/"+pi.pages,"adm:noop");
+  if (pi.hasNext) kb.text("▶️","adm:ol:"+key+":"+(pi.page+1));
+  kb.row().text("⬅️ Orqaga","adm:orders");
+  const body = orders.length ? orders.map(orderLine).join("\n") : "Bo'sh.";
+  await ctx.editMessageText("<b>"+f.title+"</b>\n\n"+body+(orders.length ? "\n\nBatafsil ko'rish uchun raqamni bosing 👇" : ""),
+    { parse_mode:"HTML", reply_markup: kb });
+});
+bot.callbackQuery("adm:noop", (ctx) => ctx.answerCallbackQuery());
+
+// Bitta buyurtma kartasi va amallar
+function orderCard(o) {
+  const u = db.getUser(o.user_tg_id);
+  const who = u ? esc(u.first_name||"")+(u.username ? " (@"+esc(u.username)+")" : "") : "";
+  const t = (ms) => ms ? new Date(ms + TZ_OFFSET_MIN*60000).toISOString().slice(0,16).replace("T"," ") : "—";
+  return "🧾 <b>Buyurtma #"+o.id+"</b>\n\n"+
+    (o.work_type==="mustaqil" ? "📝 Mustaqil ish, "+(o.pages||"?")+" sahifa" : "🎨 Taqdimot, "+(o.slides||"?")+" slayd")+"\n"+
+    "📌 "+esc(o.topic||"—")+"\n"+
+    "🌐 "+esc(o.language||"—")+"\n"+
+    "👤 "+esc(o.student_name||"—")+" — "+esc(o.student_group||"—")+"\n"+
+    "🙋 Foydalanuvchi: "+who+" id:<code>"+o.user_tg_id+"</code>\n"+
+    "💰 "+formatAmount(o.amount||0)+" "+esc(o.currency||currency())+" ("+esc(o.payment_method||"—")+")\n"+
+    "📍 Holat: "+statusLabel(o.status)+"\n"+
+    "🕒 Yaratilgan: "+t(o.created_at)+", to'langan: "+t(o.paid_at);
+}
+function orderActions(o, back) {
+  const kb = new InlineKeyboard();
+  if (["awaiting_approval","awaiting_payment"].includes(o.status))
+    kb.text("✅ Tasdiqlash","approve:"+o.id).text("❌ Rad etish","reject:"+o.id).row();
+  if (o.status === "failed" && o.paid_at) kb.text("🔁 Qayta tayyorlash","retry:"+o.id).row();
+  if (o.status === "done") kb.text("📥 Faylni ko'rish","dl:"+o.id).text("📨 Mijozga qayta yuborish","adm:resend:"+o.id).row();
+  kb.text("⬅️ Orqaga", back || "adm:back");
+  return kb;
+}
+bot.callbackQuery(/^adm:o:(\d+)(?::(\w+):(\d+))?$/, async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  const o = db.getOrder(parseInt(ctx.match[1],10));
+  if (!o) return ctx.answerCallbackQuery({ text:"Topilmadi", show_alert:true });
+  await ctx.answerCallbackQuery();
+  const back = ctx.match[2] ? "adm:ol:"+ctx.match[2]+":"+ctx.match[3] : "adm:back";
+  await ctx.editMessageText(orderCard(o), { parse_mode:"HTML", reply_markup: orderActions(o, back) });
+});
+bot.callbackQuery(/^adm:resend:(\d+)$/, async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  const o = db.getOrder(parseInt(ctx.match[1],10));
+  if (!o || o.status !== "done") return ctx.answerCallbackQuery({ text:"Tayyor fayl yo'q", show_alert:true });
+  try { await sendOrderFile(o.user_tg_id, o); await ctx.answerCallbackQuery({ text:"Mijozga yuborildi ✅", show_alert:true }); }
+  catch (e) { await ctx.answerCallbackQuery({ text:"Yuborilmadi: "+String(e.message).slice(0,150), show_alert:true }); }
 });
 
-// --- To'lov usullari ---
+// --- Buyurtma topish ---
+bot.callbackQuery("adm:find", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  ctx.session.step = "admin_find"; await ctx.answerCallbackQuery();
+  await ctx.reply("🔍 Buyurtma raqamini (masalan <code>#125</code>) yoki foydalanuvchining Telegram ID'sini yuboring:",
+    { parse_mode:"HTML", reply_markup: inputCancel() });
+});
+async function adminFind(ctx, text) {
+  const n = menus.parseOrderId(text);
+  if (n === null) return ctx.reply("Raqam yuboring: buyurtma raqami yoki Telegram ID.", { reply_markup: inputCancel() });
+  ctx.session.step = "idle";
+  const o = db.getOrder(n);
+  const t = text.trim();
+  const looksLikeUserId = !t.startsWith("#") && t.length > 7; // Telegram ID odatda uzun bo'ladi
+  if (o && !looksLikeUserId) return ctx.reply(orderCard(o), { parse_mode:"HTML", reply_markup: orderActions(o) });
+  const list = db.listOrdersByUser(n, 10);
+  if (list.length) {
+    const kb = new InlineKeyboard();
+    list.forEach((x, i) => { kb.text("#"+x.id, "adm:o:"+x.id); if (i % 4 === 3) kb.row(); });
+    kb.row().text("⬅️ Admin panel","adm:back");
+    return ctx.reply("🙋 Foydalanuvchi <code>"+n+"</code> buyurtmalari:\n\n"+list.map(orderLine).join("\n"), { parse_mode:"HTML", reply_markup: kb });
+  }
+  if (o) return ctx.reply(orderCard(o), { parse_mode:"HTML", reply_markup: orderActions(o) });
+  return ctx.reply("Hech narsa topilmadi: "+esc(text), { parse_mode:"HTML", reply_markup: backToPanel() });
+}
+
+// --- Hammaga xabar (faqat bosh admin, yuborishdan oldin tasdiq) ---
+bot.callbackQuery("adm:bc", async (ctx) => {
+  if (!isSuperAdmin(ctx.from.id)) return ctx.answerCallbackQuery({ text:"Faqat bosh admin", show_alert:true });
+  ctx.session.step = "admin_broadcast"; await ctx.answerCallbackQuery();
+  await ctx.reply("📣 Barcha foydalanuvchilarga yuboriladigan xabar matnini yozing.\n\nYuborishdan oldin sizdan yana bir bor tasdiq so'rayman.",
+    { reply_markup: inputCancel() });
+});
+let broadcastRunning = false;
+bot.callbackQuery("adm:bc:go", async (ctx) => {
+  if (!isSuperAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  const text = ctx.session.draft && ctx.session.draft.broadcast;
+  if (!text) return ctx.answerCallbackQuery({ text:"Xabar topilmadi, qaytadan boshlang", show_alert:true });
+  if (broadcastRunning) return ctx.answerCallbackQuery({ text:"Boshqa xabar hali yuborilmoqda", show_alert:true });
+  delete ctx.session.draft.broadcast;
+  await ctx.answerCallbackQuery("Yuborish boshlandi");
+  const ids = db.listAllUserIds();
+  try { await ctx.editMessageText("📣 Yuborilmoqda: "+ids.length+" ta foydalanuvchi..."); } catch(_){}
+  broadcastRunning = true;
+  const adminChat = ctx.from.id;
+  (async () => {
+    let ok = 0, fail = 0;
+    for (const id of ids) {
+      try { await bot.api.sendMessage(id, text); ok++; } catch (_) { fail++; }
+      await new Promise((r) => setTimeout(r, 50)); // Telegram cheklovi: sekundiga ~30 xabar
+    }
+    broadcastRunning = false;
+    try { await bot.api.sendMessage(adminChat, "📣 Xabar yuborildi: "+ok+" ta yetib bordi, "+fail+" ta yetmadi (botni bloklaganlar)."); } catch(_){}
+  })().catch((e) => { broadcastRunning = false; console.error("[broadcast]", e.message); });
+});
+
+// --- Narxlar (taqdimot va mustaqil ish alohida) ---
+function priceText() {
+  const p = priceSettings(), cur = currency();
+  return "💰 <b>Narxlar</b>\n\n"+
+    "🎨 Taqdimot: bazaviy "+formatAmount(p.slideBase)+" + "+formatAmount(p.perSlide)+" "+cur+" / slayd\n"+
+    "📝 Mustaqil ish: bazaviy "+formatAmount(p.pageBase)+" + "+formatAmount(p.perPage)+" "+cur+" / sahifa";
+}
+bot.callbackQuery("adm:price", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery();
+  await ctx.editMessageText(priceText(), { parse_mode:"HTML", reply_markup: new InlineKeyboard()
+    .text("🎨 Taqdimot narxi","adm:price:slide").row()
+    .text("📝 Mustaqil ish narxi","adm:price:page").row()
+    .text("⬅️ Orqaga","adm:back") });
+});
+bot.callbackQuery(/^adm:price:(slide|page)$/, async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  const slide = ctx.match[1] === "slide";
+  ctx.session.step = slide ? "admin_price_slide" : "admin_price_page"; await ctx.answerCallbackQuery();
+  await ctx.reply((slide ? "🎨 Taqdimot" : "📝 Mustaqil ish")+" narxini yuboring: <code>bazaviy "+(slide ? "slayd_narxi" : "sahifa_narxi")+"</code>\nMasalan: <code>0 5000</code>",
+    { parse_mode:"HTML", reply_markup: inputCancel() });
+});
+
+// --- To'lov (usullar + karta bir joyda) ---
+function payText() {
+  return "💳 <b>To'lov sozlamalari</b>\n\n"+
+    "Karta: <code>"+esc(db.getSetting("card_number")||"—")+"</code> "+esc(db.getSetting("card_holder")||"")+"\n"+
+    "inPAY kaliti: "+(inpay.isConfigured() ? "✅ bor" : "❌ yo'q (Railway Variables'ga INPAY_SECRET_KEY qo'shing)");
+}
 bot.callbackQuery("adm:pay", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText("💳 <b>To'lov usullari:</b>", { parse_mode:"HTML", reply_markup: payInline() });
+  await ctx.editMessageText(payText(), { parse_mode:"HTML", reply_markup: payInline() });
 });
 function payInline() {
   const m = (k) => db.getSetting(k)==="1" ? "✅" : "❌";
   return new InlineKeyboard()
-    .text(m("manual_enabled")+" Karta (chek)","adm:toggle:manual_enabled").row()
     .text(m("inpay_enabled")+" inPAY","adm:toggle:inpay_enabled").row()
+    .text(m("manual_enabled")+" Karta (chek bilan)","adm:toggle:manual_enabled").row()
+    .text("✏️ Karta raqamini o'zgartirish","adm:card").row()
     .text("⬅️ Orqaga","adm:back");
 }
-bot.callbackQuery(/^adm:toggle:(.+)$/, async (ctx) => {
+bot.callbackQuery(/^adm:toggle:(manual_enabled|inpay_enabled)$/, async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   const k = ctx.match[1];
   if (k==="inpay_enabled" && db.getSetting(k)!=="1" && !inpay.isConfigured())
@@ -199,26 +457,38 @@ bot.callbackQuery(/^adm:toggle:(.+)$/, async (ctx) => {
   await ctx.answerCallbackQuery(db.getSetting(k)==="1" ? "Yoqildi ✅" : "O'chirildi ❌");
   await ctx.editMessageReplyMarkup({ reply_markup: payInline() });
 });
+bot.callbackQuery("adm:card", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  ctx.session.step = "admin_card"; await ctx.answerCallbackQuery();
+  await ctx.reply("Yangi karta: <code>8600xxxxxxxxxxxx Familiya Ism</code>", { parse_mode:"HTML", reply_markup: inputCancel() });
+});
 
-// --- AI Provayder (Taqdimot) ---
+// --- AI sozlamalari (taqdimot va mustaqil ish bir joyda) ---
+const provName = (p) => ({ anthropic:"Anthropic (Claude)", openai:"OpenAI (GPT)", both:"Ikkalasi (zaxirali)" })[p] || "Anthropic (Claude)";
+bot.callbackQuery("adm:ai", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  await ctx.answerCallbackQuery();
+  const a=config.anthropicApiKey?"✅":"❌", o=config.openaiApiKey?"✅":"❌";
+  await ctx.editMessageText(
+    "🤖 <b>AI sozlamalari</b>\n\nKalitlar: Anthropic "+a+"  OpenAI "+o+"\n\n"+
+    "🎨 Taqdimot: "+provName(db.getSetting("llm_provider","anthropic"))+"\n"+
+    "📝 Mustaqil ish: "+provName(db.getSetting("mustaqil_llm_provider","") || db.getSetting("llm_provider","anthropic")),
+    { parse_mode:"HTML", reply_markup: new InlineKeyboard()
+      .text("🎨 Taqdimot uchun","adm:provider").row()
+      .text("📝 Mustaqil ish uchun","adm:mustaqil_provider").row()
+      .text("⬅️ Orqaga","adm:back") });
+});
 bot.callbackQuery("adm:provider", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
-  const a=config.anthropicApiKey?"✅":"❌", o=config.openaiApiKey?"✅":"❌";
-  await ctx.editMessageText(
-    "🤖 <b>Taqdimot uchun AI provayder:</b>\n\nKalitlar: Anthropic "+a+"  OpenAI "+o,
-    { parse_mode:"HTML", reply_markup: providerInline("llm_provider","prov") }
-  );
+  await ctx.editMessageText("🎨 <b>Taqdimot uchun AI:</b>",
+    { parse_mode:"HTML", reply_markup: providerInline("llm_provider","prov") });
 });
-// --- AI Provayder (Mustaqil ish) ---
 bot.callbackQuery("adm:mustaqil_provider", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
-  const a=config.anthropicApiKey?"✅":"❌", o=config.openaiApiKey?"✅":"❌";
-  await ctx.editMessageText(
-    "📝 <b>Mustaqil ish uchun AI provayder:</b>\n\nKalitlar: Anthropic "+a+"  OpenAI "+o+"\n\n<i>Tavsiya: Mustaqil ish uchun Claude (Anthropic) kontent sifati yaxshiroq.</i>",
-    { parse_mode:"HTML", reply_markup: providerInline("mustaqil_llm_provider","mprov") }
-  );
+  await ctx.editMessageText("📝 <b>Mustaqil ish uchun AI:</b>\n\n<i>Tavsiya: mustaqil ish uchun Claude (Anthropic) kontent sifati yaxshiroq.</i>",
+    { parse_mode:"HTML", reply_markup: providerInline("mustaqil_llm_provider","mprov") });
 });
 function providerInline(settingKey, prefix) {
   const cur = db.getSetting(settingKey, "anthropic") || "anthropic";
@@ -227,43 +497,36 @@ function providerInline(settingKey, prefix) {
     .text(m("anthropic")+"Anthropic (Claude)", prefix+":anthropic").row()
     .text(m("openai")+"OpenAI (GPT)", prefix+":openai").row()
     .text(m("both")+"Ikkalasi (zaxirali)", prefix+":both").row()
-    .text("⬅️ Orqaga","adm:back");
+    .text("⬅️ Orqaga","adm:ai");
 }
-bot.callbackQuery(/^prov:(anthropic|openai|both)$/, async (ctx) => {
+async function setProvider(ctx, key, prefix) {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   const p = ctx.match[1];
   if ((p==="anthropic"||p==="both") && !config.anthropicApiKey) return ctx.answerCallbackQuery({text:"ANTHROPIC_API_KEY yo'q!",show_alert:true});
   if ((p==="openai"||p==="both") && !config.openaiApiKey) return ctx.answerCallbackQuery({text:"OPENAI_API_KEY yo'q!",show_alert:true});
-  db.setSetting("llm_provider", p);
+  db.setSetting(key, p);
   await ctx.answerCallbackQuery("Saqlandi ✅");
-  await ctx.editMessageReplyMarkup({ reply_markup: providerInline("llm_provider","prov") });
-});
-bot.callbackQuery(/^mprov:(anthropic|openai|both)$/, async (ctx) => {
-  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
-  const p = ctx.match[1];
-  if ((p==="anthropic"||p==="both") && !config.anthropicApiKey) return ctx.answerCallbackQuery({text:"ANTHROPIC_API_KEY yo'q!",show_alert:true});
-  if ((p==="openai"||p==="both") && !config.openaiApiKey) return ctx.answerCallbackQuery({text:"OPENAI_API_KEY yo'q!",show_alert:true});
-  db.setSetting("mustaqil_llm_provider", p);
-  await ctx.answerCallbackQuery("Saqlandi ✅");
-  await ctx.editMessageReplyMarkup({ reply_markup: providerInline("mustaqil_llm_provider","mprov") });
-});
+  await ctx.editMessageReplyMarkup({ reply_markup: providerInline(key, prefix) });
+}
+bot.callbackQuery(/^prov:(anthropic|openai|both)$/, (ctx) => setProvider(ctx, "llm_provider", "prov"));
+bot.callbackQuery(/^mprov:(anthropic|openai|both)$/, (ctx) => setProvider(ctx, "mustaqil_llm_provider", "mprov"));
 
-// --- Narx / Karta ---
-bot.callbackQuery("adm:price", async (ctx) => {
+// --- Aloqa (foydalanuvchilar "Admin bilan aloqa" tugmasida ko'radi) ---
+bot.callbackQuery("adm:support", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
-  ctx.session.step = "admin_price"; await ctx.answerCallbackQuery();
-  await ctx.reply(
-    "Hozirgi:\n"+
-    "• Taqdimot: "+db.getSetting("base_price")+"+"+db.getSetting("price_per_slide")+"/slayd\n"+
-    "• Mustaqil ish: "+db.getSetting("mustaqil_price_per_page",db.getSetting("price_per_slide","5000"))+"/sahifa\n\n"+
-    "Yangi taqdimot narxini yuboring: <code>bazaviy per_slayd</code>\nMasalan: <code>0 5000</code>",
-    { parse_mode:"HTML" }
-  );
+  await ctx.answerCallbackQuery();
+  const set = db.getSetting("support_username", ""), eff = supportUsername();
+  await ctx.editMessageText("📞 <b>Aloqa</b>\n\nFoydalanuvchilar \"Admin bilan aloqa\" tugmasini bosganda shu manzilni ko'radi.\n\n"+
+    "Hozir: "+(eff ? "@"+esc(eff)+(set ? "" : " (bosh adminning username'i)") : "kiritilmagan"),
+    { parse_mode:"HTML", reply_markup: new InlineKeyboard()
+      .text("✏️ O'zgartirish","adm:support:set").row()
+      .text("⬅️ Orqaga","adm:back") });
 });
-bot.callbackQuery("adm:card", async (ctx) => {
+bot.callbackQuery("adm:support:set", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
-  ctx.session.step = "admin_card"; await ctx.answerCallbackQuery();
-  await ctx.reply("Yangi karta: <code>8600xxxxxxxxxxxx Familiya Ism</code>", { parse_mode:"HTML" });
+  ctx.session.step = "admin_support"; await ctx.answerCallbackQuery();
+  await ctx.reply("Aloqa uchun Telegram username yuboring (masalan <code>@slide_admin</code>). O'chirish uchun <code>-</code> yuboring.",
+    { parse_mode:"HTML", reply_markup: inputCancel() });
 });
 
 // --- Bepul users ---
@@ -276,8 +539,8 @@ bot.callbackQuery("adm:free", async (ctx) => {
     .text("➕ Qo'shish","adm:free:add").text("➖ O'chirish","adm:free:del").row()
     .text("⬅️ Orqaga","adm:back") });
 });
-bot.callbackQuery("adm:free:add", async (ctx) => { if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_add_free"; await ctx.answerCallbackQuery(); await ctx.reply("Bepul huquq beriladigan Telegram ID:"); });
-bot.callbackQuery("adm:free:del", async (ctx) => { if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_del_free"; await ctx.answerCallbackQuery(); await ctx.reply("O'chiriladigan Telegram ID:"); });
+bot.callbackQuery("adm:free:add", async (ctx) => { if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_add_free"; await ctx.answerCallbackQuery(); await ctx.reply("Bepul huquq beriladigan Telegram ID:", { reply_markup: inputCancel() }); });
+bot.callbackQuery("adm:free:del", async (ctx) => { if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_del_free"; await ctx.answerCallbackQuery(); await ctx.reply("O'chiriladigan Telegram ID:", { reply_markup: inputCancel() }); });
 
 // --- Adminlar ---
 bot.callbackQuery("adm:admins", async (ctx) => {
@@ -286,15 +549,17 @@ bot.callbackQuery("adm:admins", async (ctx) => {
   const supers = config.adminIds.map((id)=>"• "+id+" (bosh)");
   const dbAdmins = db.listAdmins().map((a)=>"• "+a.tg_id+(a.username?" (@"+esc(a.username)+")":""));
   await ctx.editMessageText("👥 <b>Adminlar:</b>\n\n"+supers.concat(dbAdmins).join("\n"), { parse_mode:"HTML", reply_markup: new InlineKeyboard()
-    .text("➕","adm:admins:add").text("➖","adm:admins:del").row()
+    .text("➕ Qo'shish","adm:admins:add").text("➖ O'chirish","adm:admins:del").row()
     .text("⬅️ Orqaga","adm:back") });
 });
-bot.callbackQuery("adm:admins:add", async (ctx) => { if (!isSuperAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_add_admin"; await ctx.answerCallbackQuery(); await ctx.reply("Yangi admin Telegram ID:"); });
-bot.callbackQuery("adm:admins:del", async (ctx) => { if (!isSuperAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_del_admin"; await ctx.answerCallbackQuery(); await ctx.reply("O'chiriladigan admin ID:"); });
+bot.callbackQuery("adm:admins:add", async (ctx) => { if (!isSuperAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_add_admin"; await ctx.answerCallbackQuery(); await ctx.reply("Yangi admin Telegram ID:", { reply_markup: inputCancel() }); });
+bot.callbackQuery("adm:admins:del", async (ctx) => { if (!isSuperAdmin(ctx.from.id)) return ctx.answerCallbackQuery(); ctx.session.step="admin_del_admin"; await ctx.answerCallbackQuery(); await ctx.reply("O'chiriladigan admin ID:", { reply_markup: inputCancel() }); });
 bot.callbackQuery("adm:back", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText("🛠 <b>Admin panel</b>", { parse_mode:"HTML", reply_markup: adminMain(ctx.from.id) });
+  ctx.session.step = "idle";
+  try { await ctx.editMessageText("🛠 <b>Admin panel</b>", { parse_mode:"HTML", reply_markup: adminMain(ctx.from.id) }); }
+  catch (_) { await ctx.reply("🛠 <b>Admin panel</b>", { parse_mode:"HTML", reply_markup: adminMain(ctx.from.id) }); }
 });
 
 // ── UMUMIY OQIM ────────────────────────────────────────────
@@ -319,11 +584,11 @@ bot.callbackQuery(/^slides:(.+)$/, async (ctx) => {
   const val = ctx.match[1]; await ctx.answerCallbackQuery();
   if (val === "custom") {
     ctx.session.step = "await_custom_slides";
-    return ctx.reply("Sahifa sonini yozing ("+config.minSlides+"–"+config.maxSlides+"):");
+    return ctx.reply("Slaydlar sonini yozing ("+config.minSlides+"–"+config.maxSlides+"):");
   }
   ctx.session.draft.slides = parseInt(val, 10);
   ctx.session.step = "await_lang";
-  await ctx.editMessageText("✅ Sahifa soni: "+val);
+  await ctx.editMessageText("✅ Slaydlar soni: "+val);
   await askLang(ctx);
 });
 
@@ -365,6 +630,34 @@ async function askContent(ctx) {
   );
 }
 
+// "Orqaga" bosilganda shu qadam savolini qayta beradi
+async function askStep(ctx, step) {
+  const d = ctx.session.draft;
+  ctx.session.step = step;
+  switch (step) {
+    case "await_topic":
+      return ctx.reply("📝 "+(d.workType==="mustaqil" ? "Mustaqil ish" : "Taqdimot")+" mavzusini yozing:"+
+        (d.topic ? "\n\n<i>Avvalgi: "+esc(d.topic)+"</i>" : ""), { parse_mode:"HTML", reply_markup: flowMenu() });
+    case "await_slides":
+      return ctx.reply("🎨 Necha slaydli taqdimot kerak?", { reply_markup: slidesInline() });
+    case "await_pages":
+      return ctx.reply("📄 Necha sahifalik mustaqil ish kerak?", { reply_markup: pagesInline() });
+    case "await_lang":
+      return askLang(ctx);
+    case "await_student_name":
+      return ctx.reply("👤 Ismingizni kiriting (F.I.Sh.):\n\n<i>Masalan: Toshmatov Jasur Hamidovich</i>", { parse_mode:"HTML" });
+    case "await_student_group":
+      return ctx.reply("🎓 Guruhingizni kiriting:\n\n<i>Masalan: 21-MTI-1 yoki AT-22</i>", { parse_mode:"HTML" });
+    case "await_content_choice":
+      return askContent(ctx);
+    case "await_payment_method":
+      return proceedToPayment(ctx);
+    default:
+      ctx.session.step = "idle";
+      return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
+  }
+}
+
 // ── MATN KIRITISH ──────────────────────────────────────────
 bot.on("message:text", async (ctx) => {
   const text = ctx.message.text.trim();
@@ -379,7 +672,7 @@ bot.on("message:text", async (ctx) => {
       return ctx.reply("📄 Necha sahifalik mustaqil ish kerak?", { reply_markup: pagesInline() });
     } else {
       ctx.session.step = "await_slides";
-      return ctx.reply("📄 Necha sahifalik taqdimot kerak?", { reply_markup: slidesInline() });
+      return ctx.reply("🎨 Necha slaydli taqdimot kerak?", { reply_markup: slidesInline() });
     }
   }
 
@@ -399,7 +692,7 @@ bot.on("message:text", async (ctx) => {
       return ctx.reply("Iltimos "+config.minSlides+"–"+config.maxSlides+" oralig'ida son kiriting.");
     ctx.session.draft.slides = n;
     ctx.session.step = "await_lang";
-    await ctx.reply("✅ Sahifa soni: "+n);
+    await ctx.reply("✅ Slaydlar soni: "+n);
     return askLang(ctx);
   }
 
@@ -425,21 +718,37 @@ bot.on("message:text", async (ctx) => {
   }
 
   // Admin kiritishlari
-  if (step === "admin_price" && isAdmin(ctx.from.id)) {
+  if ((step === "admin_price_slide" || step === "admin_price_page") && isAdmin(ctx.from.id)) {
     const pts = text.split(/\s+/).map(Number);
-    if (pts.length<2||!Number.isFinite(pts[0])||!Number.isFinite(pts[1]))
-      return ctx.reply("Format: <code>bazaviy per_slayd</code>", { parse_mode:"HTML" });
-    db.setSetting("base_price", pts[0]); db.setSetting("price_per_slide", pts[1]);
-    db.setSetting("mustaqil_price_per_page", pts[1]); // mustaqil uchun ham bir xil
+    if (pts.length<2||!pts.every((x)=>Number.isInteger(x)&&x>=0))
+      return ctx.reply("Format: <code>bazaviy narx</code>, masalan <code>0 5000</code>", { parse_mode:"HTML", reply_markup: inputCancel() });
+    if (step === "admin_price_slide") { db.setSetting("base_price", pts[0]); db.setSetting("price_per_slide", pts[1]); }
+    else { db.setSetting("mustaqil_base_price", pts[0]); db.setSetting("mustaqil_price_per_page", pts[1]); }
     ctx.session.step = "idle";
-    return ctx.reply("✅ Narx yangilandi");
+    return ctx.reply("✅ Narx yangilandi\n\n"+priceText(), { parse_mode:"HTML", reply_markup: backToPanel() });
+  }
+  if (step === "admin_find" && isAdmin(ctx.from.id)) return adminFind(ctx, text);
+  if (step === "admin_broadcast" && isSuperAdmin(ctx.from.id)) {
+    if (text.length < 2) return ctx.reply("Xabar juda qisqa.", { reply_markup: inputCancel() });
+    ctx.session.draft.broadcast = text; ctx.session.step = "idle";
+    const n = db.listAllUserIds().length;
+    await ctx.reply("📣 <b>Shu xabar "+n+" ta foydalanuvchiga yuboriladi:</b>\n\n"+esc(text), { parse_mode:"HTML" });
+    return ctx.reply("Yuboraymi?", { reply_markup: new InlineKeyboard()
+      .text("✅ Ha, "+n+" kishiga yuborish","adm:bc:go").row().text("❌ Bekor qilish","adm:inputcancel") });
+  }
+  if (step === "admin_support" && isAdmin(ctx.from.id)) {
+    if (text === "-") { db.setSetting("support_username", ""); ctx.session.step = "idle"; return ctx.reply("✅ Aloqa manzili o'chirildi.", { reply_markup: backToPanel() }); }
+    const u = menus.parseUsername(text);
+    if (!u) return ctx.reply("Username noto'g'ri. Masalan: <code>@slide_admin</code>", { parse_mode:"HTML", reply_markup: inputCancel() });
+    db.setSetting("support_username", u); ctx.session.step = "idle";
+    return ctx.reply("✅ Aloqa: @"+esc(u), { parse_mode:"HTML", reply_markup: backToPanel() });
   }
   if (step === "admin_card" && isAdmin(ctx.from.id)) {
     const m = text.match(/^([\d\s]{8,})\s+(.+)$/);
     if (!m) return ctx.reply("Format: <code>raqam Familiya Ism</code>", { parse_mode:"HTML" });
     db.setSetting("card_number",m[1].trim()); db.setSetting("card_holder",m[2].trim());
     ctx.session.step = "idle";
-    return ctx.reply("✅ Karta yangilandi");
+    return ctx.reply("✅ Karta yangilandi", { reply_markup: backToPanel() });
   }
   if (step === "admin_add_admin" && isSuperAdmin(ctx.from.id)) {
     const id = parseInt(text,10); if (!Number.isFinite(id)) return ctx.reply("Raqam yuboring.");
@@ -461,9 +770,9 @@ bot.on("message:text", async (ctx) => {
   }
 
   if (step === "await_receipt")
-    return ctx.reply("🧾 To'lov chekini <b>rasm</b> (skrinshot) sifatida yuboring.\n\nBekor qilish: /cancel", { parse_mode:"HTML" });
+    return ctx.reply("🧾 To'lov chekini <b>rasm</b> (skrinshot) sifatida yuboring.\n\nTo'lov usulini o'zgartirish: ⬅️ Orqaga", { parse_mode:"HTML" });
   if (BUTTON_STEPS.includes(step))
-    return ctx.reply("👆 Yuqoridagi tugmalardan birini tanlang.\n\nBekor qilish: /cancel");
+    return ctx.reply("👆 Yuqoridagi tugmalardan birini tanlang yoki ⬅️ Orqaga bosing.", { reply_markup: flowMenu() });
 
   if (step === "idle") return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
 });
@@ -522,8 +831,8 @@ async function proceedToPayment(ctx) {
     await ctx.reply(
       "🎁 Bepul rejim — to'lovsiz!\n\n📌 "+esc(d.topic)+"\n"+
       (isMustaqil ? "📄 "+d.pages+" sahifa" : "🎨 "+d.slides+" slayd")+
-      "\n\nTayyorlanmoqda...",
-      { parse_mode:"HTML" }
+      "\n\nTayyorlanmoqda... Tayyor bo'lgach fayl shu yerga keladi.",
+      { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) }
     );
     fulfill.fulfillOrder(orderId).catch((e)=>console.error(e));
     return;
@@ -590,7 +899,8 @@ bot.callbackQuery(/^pay:(manual|inpay)$/, async (ctx) => {
     await ctx.editMessageText("⚡ <b>inPAY</b> — #"+orderId+", "+formatAmount(d.amount)+" "+currency()+
       "\n\nUzcard, Humo, Click yoki Payme orqali to'lashingiz mumkin. Havola 15 daqiqa amal qiladi.",
       { parse_mode:"HTML", reply_markup: new InlineKeyboard().url("💳 To'lash",pay.checkoutUrl) });
-    await ctx.reply(isMustaqil ? "To'lov tasdiqlangach mustaqil ish avtomatik yuboriladi." : "To'lov tasdiqlangach taqdimot avtomatik yuboriladi.");
+    await ctx.reply(isMustaqil ? "To'lov tasdiqlangach mustaqil ish avtomatik yuboriladi." : "To'lov tasdiqlangach taqdimot avtomatik yuboriladi.",
+      { reply_markup: mainMenu(ctx.from.id) });
   }
 });
 
@@ -626,9 +936,10 @@ async function handleReceipt(ctx, receipt) {
     catch(e) { console.error("[photo] admin "+admin+" xato:", e.message); }
   }
   if (isAdmin(ctx.from.id)) {
-    await ctx.reply("✅ Chek qabul qilindi.\n\nAdmin sifatida #"+orderId+" ni tasdiqlashingiz mumkin:", { reply_markup: kb });
+    await ctx.reply("✅ Chek qabul qilindi.", { reply_markup: mainMenu(ctx.from.id) });
+    await ctx.reply("Admin sifatida #"+orderId+" ni tasdiqlashingiz mumkin:", { reply_markup: kb });
   } else {
-    await ctx.reply("✅ Chek qabul qilindi. Administrator tasdiqlaydi ⏳");
+    await ctx.reply("✅ Chek qabul qilindi. Administrator tasdiqlaydi ⏳", { reply_markup: mainMenu(ctx.from.id) });
   }
   if (!notified) console.error("[photo] DIQQAT: adminlarga yuborilmadi. ids="+JSON.stringify(adminIds));
 }
@@ -689,8 +1000,11 @@ bot.callbackQuery(/^retry:(\d+)$/, async (ctx) => {
 function statusLabel(s) {
   return ({draft:"qoralama",awaiting_payment:"⏳ to'lov kutilmoqda",awaiting_approval:"🔄 tasdiq kutilmoqda",
     paid:"💰 to'langan",generating:"⚙️ tayyorlanmoqda",done:"✅ tayyor",
-    rejected:"❌ rad",failed:"⚠️ xato",free:"🎁 bepul"})[s]||s;
+    rejected:"❌ rad",failed:"⚠️ xato",free:"🎁 bepul",cancelled:"🚫 bekor qilingan"})[s]||s;
 }
+
+// Eski xabarlardagi endi ishlamaydigan tugmalar: yuklanish belgisi osilib qolmasin
+bot.on("callback_query:data", (ctx) => ctx.answerCallbackQuery({ text:"Bu tugma eskirgan. Menyudan qaytadan tanlang." }));
 
 bot.catch((err) => { console.error("Bot xatosi:", err.error||err); });
 
@@ -698,6 +1012,8 @@ async function main() {
   startServer();
   await bot.api.setMyCommands([
     { command:"start", description:"Boshlash / Bosh menyu" },
+    { command:"orders", description:"Buyurtmalarim va tayyor fayllar" },
+    { command:"help", description:"Yordam" },
     { command:"cancel", description:"Bekor qilish" },
     { command:"id", description:"Telegram ID'imni ko'rsatish" },
   ]);

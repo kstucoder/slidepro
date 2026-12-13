@@ -157,6 +157,39 @@ function listOrdersByStatuses(statuses, limit = 20) {
   return db.prepare(`SELECT * FROM orders WHERE status IN (${ph}) ORDER BY id DESC LIMIT ?`).all(...statuses, limit);
 }
 
+// ---- admin panel: statistika, sahifalash, xabar yuborish ----
+function getUser(tgId) {
+  return db.prepare("SELECT * FROM users WHERE tg_id = ?").get(tgId);
+}
+function listAllUserIds() {
+  return db.prepare("SELECT tg_id FROM users ORDER BY tg_id").all().map((r) => r.tg_id);
+}
+// since (ms) dan beri: yangi foydalanuvchilar, buyurtmalar, tayyorlari va tushum.
+// Tushum = to'lovi qabul qilingan (paid_at bor), bepul bo'lmagan buyurtmalar summasi.
+function statsSince(since = 0) {
+  const users = db.prepare("SELECT COUNT(*) AS n FROM users WHERE COALESCE(created_at,0) >= ?").get(since).n;
+  const o = db.prepare(`SELECT COUNT(*) AS orders,
+      SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done
+    FROM orders WHERE created_at >= ?`).get(since);
+  const r = db.prepare(`SELECT COALESCE(SUM(amount),0) AS revenue, COUNT(*) AS paid FROM orders
+    WHERE paid_at IS NOT NULL AND paid_at >= ? AND COALESCE(payment_method,'') <> 'free'`).get(since);
+  return { users, orders: o.orders || 0, done: o.done || 0, paid: r.paid || 0, revenue: r.revenue || 0 };
+}
+function countOrdersByStatuses(statuses) {
+  const ph = statuses.map(() => "?").join(",");
+  return db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE status IN (${ph})`).get(...statuses).n;
+}
+// statuses = null bo'lsa hammasi. Eng yangisi birinchi.
+function listOrdersPage(statuses, limit = 10, offset = 0) {
+  if (!statuses) return db.prepare("SELECT * FROM orders ORDER BY id DESC LIMIT ? OFFSET ?").all(limit, offset);
+  const ph = statuses.map(() => "?").join(",");
+  return db.prepare(`SELECT * FROM orders WHERE status IN (${ph}) ORDER BY id DESC LIMIT ? OFFSET ?`).all(...statuses, limit, offset);
+}
+function countOrders(statuses) {
+  if (!statuses) return db.prepare("SELECT COUNT(*) AS n FROM orders").get().n;
+  return countOrdersByStatuses(statuses);
+}
+
 // ---- admins (env'dan tashqari, dinamik) ----
 function addAdmin(tgId, username, addedBy) {
   db.prepare("INSERT INTO admins(tg_id,username,added_by,created_at) VALUES(?,?,?,?) ON CONFLICT(tg_id) DO UPDATE SET username=excluded.username")
@@ -218,4 +251,5 @@ module.exports = {
   addFreeUser, removeFreeUser, isFreeUser, listFreeUsers,
   getCache, setCache, deleteCache,
   claimOrderForGeneration, createSessionStorage, backupTo,
+  getUser, listAllUserIds, statsSince, countOrdersByStatuses, listOrdersPage, countOrders,
 };
