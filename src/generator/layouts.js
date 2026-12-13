@@ -129,8 +129,9 @@ function title(pres, slide, d, ctx) {
   slide.addShape(pres.shapes.OVAL, { x: 9.7, y: -2.2, w: 6.2, h: 6.2, fill: { color: t.primary, transparency: 60 } });
   slide.addShape(pres.shapes.OVAL, { x: 11.4, y: 4.7, w: 4.2, h: 4.2, fill: { color: t.secondary, transparency: 64 } });
 
-  if (d.org) txt(slide, d.org, { x: MX, y: 0.6, w: 10.5, h: 0.4, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.onDark, charSpacing: 2.5 });
-  if (d.faculty) txt(slide, d.faculty, { x: MX, y: 1.0, w: 10.5, h: 0.35, fontFace: FONTS.body, fontSize: 14, color: t.onDark, transparency: 22 });
+  // Universitet va fakultet nomlari uzun bo'lishi mumkin — sig'masa kichrayadi
+  if (d.org) txtFit(slide, d.org, { x: MX, y: 0.6, w: 10.5, h: 0.4, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.onDark, charSpacing: 2.5 });
+  if (d.faculty) txtFit(slide, d.faculty, { x: MX, y: 1.0, w: 10.5, h: 0.35, fontFace: FONTS.body, fontSize: 14, color: t.onDark, transparency: 22 });
 
   // kicker pill
   pill(slide, pres, MX, 2.0, 2.5, 0.42, t.accent, (d.kicker || "TAQDIMOT"), t.dark);
@@ -142,7 +143,8 @@ function title(pres, slide, d, ctx) {
   // meta as a card strip
   const meta = d.meta || [];
   if (meta.length) {
-    let by = 5.55;
+    // 3 qator (talaba, guruh, o'qituvchi) bo'lsa biroz yuqoridan boshlanadi
+    let by = meta.length >= 3 ? 5.2 : 5.55;
     meta.forEach((m) => {
       txt(slide, [
         { text: (m.label || "") + "  ", options: { color: t.onDark } },
@@ -152,7 +154,7 @@ function title(pres, slide, d, ctx) {
     });
   }
   if (d.footer) txt(slide, d.footer, { x: MX, y: 6.75, w: 9.5, h: 0.4, fontFace: FONTS.body, fontSize: 11, italic: true, color: t.onDark, valign: "middle" });
-  if (d.date) txt(slide, d.date, { x: W - MX - 3, y: 6.75, w: 3, h: 0.4, fontFace: FONTS.body, fontSize: 11.5, bold: true, color: t.accent, align: "right", valign: "middle" });
+  if (d.date) txtFit(slide, d.date, { x: W - MX - 4, y: 6.75, w: 4, h: 0.4, fontFace: FONTS.body, fontSize: 11.5, bold: true, color: t.accent, align: "right", valign: "middle" });
 }
 
 // =====================================================================

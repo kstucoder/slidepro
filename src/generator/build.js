@@ -1,6 +1,7 @@
 // src/generator/build.js
 // Taqdimotni qurish: spec (JSON) -> .pptx fayl. Hamda mavzudan generatsiya.
 
+const { orgLine, pickLabel } = require("../profile");
 const fs = require("fs");
 const path = require("path");
 const pptxgen = require("pptxgenjs");
@@ -8,7 +9,7 @@ const pptxgen = require("pptxgenjs");
 const { getPalette } = require("./theme");
 const { generateAll, iconPath } = require("./icons");
 const { render } = require("./layouts");
-const { labels } = require("./i18n");
+const { labels, LABELS } = require("./i18n");
 const { generateSpec, ensureStructure } = require("./llm");
 const { generateSpecParallel } = require("./llm2");
 
@@ -58,7 +59,7 @@ async function buildPresentation(spec, outFile) {
 
 // mavzu (+ ixtiyoriy kontent) -> 2-bosqichli PARALLEL LLM -> spec -> .pptx
 // Pass1: outline (aniq N slayd), Pass2: har slayd parallel to'liq kontent
-async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, llm, outFile, onProgress }) {
+async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, titleInfo, llm, outFile, onProgress }) {
   const L = labels(language);
   const { spec, usedProvider } = await generateSpecParallel({
     topic, slides, sourceContent, language, studentName, studentGroup,
@@ -80,19 +81,31 @@ async function generatePresentation({ topic, slides, sourceContent, extra, palet
 
   // Titul slaydiga joriy yil va talaba ma'lumotlarini majburiy o'rnatish
   const titleSlide = spec.slides.find((s) => s.layout === "title");
-  if (titleSlide) {
-    titleSlide.date = String(new Date().getFullYear());
-    if (studentName || studentGroup) {
-      const meta = [];
-      if (studentName) meta.push({ label: L.student, value: studentName });
-      if (studentGroup) meta.push({ label: L.group, value: studentGroup });
-      titleSlide.meta = meta;
-    }
-  }
+  if (titleSlide) applyTitleInfo(titleSlide, { studentName, studentGroup, titleInfo, L });
 
   if (onProgress) { try { await onProgress(90, "PowerPoint fayli yig'ilmoqda..."); } catch (_) {} }
   await buildPresentation(spec, outFile);
   return { outFile, slideCount: spec.slides.length, palette: spec.palette || "ocean", usedProvider };
 }
 
-module.exports = { buildPresentation, generatePresentation, ensureIcons, ICONS_DIR };
+// Titul slaydi: universitet/fakultet/kafedra tepada, talaba va o'qituvchi pastda,
+// shahar va yil o'ng burchakda. Bo'sh maydon chiqmaydi. AI yozgan org/fakultet
+// (taxminiy bo'lishi mumkin) foydalanuvchi ma'lumoti bilan almashtiriladi.
+function applyTitleInfo(slide, { studentName, studentGroup, titleInfo, L }) {
+  const t = titleInfo || {};
+  const year = String(new Date().getFullYear());
+  const lab = (v, k) => pickLabel(v, L[k], { uz: LABELS.uz[k], ru: LABELS.ru[k] });
+  slide.org = orgLine(t.university, "university", lab(t.university, "university"));
+  const fac = orgLine(t.faculty, "faculty", lab(t.faculty, "faculty"), { upper: false });
+  const dep = orgLine(t.department, "department", lab(t.department, "department"), { upper: false });
+  slide.faculty = [fac, dep].filter(Boolean).join(" · ");
+  const meta = [];
+  if (studentName) meta.push({ label: L.student, value: studentName });
+  if (studentGroup) meta.push({ label: L.group, value: studentGroup });
+  if (t.teacher) meta.push({ label: L.teacher, value: t.teacher });
+  if (meta.length) slide.meta = meta;
+  slide.date = t.city ? String(t.city).trim() + " — " + year : year;
+  return slide;
+}
+
+module.exports = { buildPresentation, generatePresentation, ensureIcons, ICONS_DIR, applyTitleInfo };
