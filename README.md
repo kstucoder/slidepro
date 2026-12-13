@@ -79,6 +79,20 @@ https://<PUBLIC_URL>/payments/payme
 JSON-RPC metodlari amalga oshirilgan: CheckPerformTransaction, CreateTransaction, PerformTransaction, CancelTransaction, CheckTransaction. Avtorizatsiya: Basic `Paycom:PAYME_KEY`. Summalar **tiyin**da (so'm × 100).
 ⚠️ Haqiqiy merchant hisobi va Payme **sandbox** sinovi talab etiladi.
 
+### inPAY (avtomatik, API v2)
+Bitta tugma orqali Uzcard, Humo, Click va Payme bilan to'lash. Railway Variables'ga qo'shiladi:
+```
+INPAY_ENABLED=true
+INPAY_SECRET_KEY=sk_live_...        # inPAY kabineti → API kalitlari (sinov uchun sk_test_...)
+INPAY_WEBHOOK_SECRET=whsec_...      # ixtiyoriy, faqat webhook ishlatilsa
+```
+Bot to'lov havolasini yaratadi (`POST https://inpay.uz/api/v2/payments/`), keyin to'lov holatini o'zi so'rab turadi (`GET /payments/{id}`), shuning uchun servisga tashqi domen shart emas.
+Agar Railway'da domen ochilsa va `PUBLIC_URL` hamda `INPAY_WEBHOOK_SECRET` berilsa, inPAY imzolangan webhook'ni shu manzilga ham yuboradi:
+```
+https://<PUBLIC_URL>/payments/inpay
+```
+Imzo: `X-Inpay-Signature: t=...,v1=HMAC_SHA256(sir, t + "." + tana)`. Eng kam summa 1000 so'm. Sinov kartasi (sk_test_ kalit bilan): 8600 0000 0000 0001.
+
 Admin istalgan vaqtda botdagi 🛠 Admin panel orqali har bir to'lov usulini yoqib/o'chirib qo'yishi mumkin.
 
 ## Fayl tuzilishi
