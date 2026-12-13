@@ -188,9 +188,13 @@ test("bir marta xato bergan slayd qayta so'raladi va to'liq chiqadi", async () =
 test("ikki marta xato bergan slayd bo'sh karta emas, ro'yxatli slayd bo'ladi", async () => {
   const calls = stubFetch({ failSlide: 2, failTimes: 5 });
   const out = tmp("g.pptx");
-  const r = await generatePresentation({ topic: "Quyosh energetikasi", slides: 13, language: "o'zbek", llm: { provider: "anthropic", anthropicKey: "x" }, outFile: out });
+  const prog = [];
+  const r = await generatePresentation({ topic: "Quyosh energetikasi", slides: 13, language: "o'zbek", llm: { provider: "anthropic", anthropicKey: "x" }, outFile: out,
+    onProgress: (p, phase) => prog.push([p, phase]) });
   assert.strictEqual(r.slideCount, 13);
   assert.strictEqual(calls.filter((c) => c === "slide2").length, 2);
+  assert.ok(prog.some(([, ph]) => /Slaydlar yozilmoqda \(10\/10\)/.test(ph)), "xato bergan slayd ham sanaladi: " + prog.map((x) => x[1]).join(" | "));
+  assert.ok(prog.every(([p], i) => i === 0 || p >= prog[i - 1][0]));
   const fb = fallbackSlide({ title: "Maqsadlar", layout: "objectives", brief: "Ishlash tamoyili, samaradorlik va muammolar tahlili." });
   assert.strictEqual(fb.layout, "split-list");
   assert.ok(fb.items.length >= 2);

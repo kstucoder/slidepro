@@ -222,13 +222,16 @@ FAQAT JSON: {"additions":[{"chapter_id":"<id>","section":"<kichik bo'lim sarlavh
 }
 
 // ── ASOSIY GENERATSIYA ─────────────────────────────────────
-async function generateMustaqilIsh({ topic, pages, language, studentName, studentGroup, org, supervisor, sourceContent, llm, outFile }) {
+async function generateMustaqilIsh({ topic, pages, language, studentName, studentGroup, org, supervisor, sourceContent, llm, outFile, onProgress }) {
+  // Jarayon ko'rsatkichi: xato bo'lsa ham generatsiyani to'xtatmaydi
+  const progress = (pct, phase) => { try { if (onProgress) Promise.resolve(onProgress(pct, phase)).catch(() => {}); } catch (_) {} };
   console.log("[mustaqil] boshlandi:", topic, pages+"bet");
   const lang    = language || "o'zbek";
   const totalWt = wordsForPages(pages);
 
   // ── PASS 1: OUTLINE ───────────────────────────────────────
   console.log("[mustaqil] 1-pass: outline...");
+  progress(5, "Reja tuzilmoqda...");
   let outline = parseOutline(await callLLM({
     system: outlineSystemPrompt(),
     user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
@@ -297,6 +300,10 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
 
   // ── PASS 2: PARALLEL CHAPTER GENERATION ───────────────────
   console.log("[mustaqil] 2-pass: boblar parallel...");
+  const chTotal = outline.chapters.length || 1;
+  let chDone = 0;
+  const chapterDone = () => { chDone++; progress(20 + Math.round(50 * chDone / chTotal), `Boblar yozilmoqda (${chDone}/${chTotal})...`); };
+  progress(20, `Boblar yozilmoqda (0/${chTotal})...`);
   const results = await Promise.allSettled(
     outline.chapters.map((ch, i) => {
       // Ban-list: boshqa boblarning rejalashtirilgan formula/chart'lari
@@ -326,9 +333,11 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
             return true;
           });
         }
+        chapterDone();
         return { ...ch, content };
       }).catch(e => {
         console.warn("[mustaqil] bob #"+i+" xato:", e.message);
+        chapterDone();
         return { ...ch, content:[] };
       });
     })
@@ -409,6 +418,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
 
     if (needRegen.length > 0) {
       console.log("[mustaqil] qayta generatsiya:", needRegen.length, "ta bob");
+      progress(72, "Takrorlar tuzatilmoqda...");
 
       // To'liq ban-list (barcha boblardagi haqiqiy formula/chart)
       const allFormulas = [...state.usedFormulaSigs.values()].map(v=>v.latex);
@@ -500,6 +510,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   }
 
   // ── PASS 3: DASTUR TEKSHIRUVI (AI'siz) ─────────────────────
+  progress(78, "Matn, formulalar va chizmalar tekshirilmoqda...");
   const refs = outline.references || [];
   const qlog = (m) => console.log("[mustaqil] tekshiruv:", m);
   const finalize = () => {
@@ -520,6 +531,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
 
   // ── PASS 4: QISQA BO'LSA — BITTA qo'shimcha so'rov ─────────
   if (est < pages) {
+    progress(83, "Hajm to'ldirilmoqda...");
     // biroz ortig'i bilan so'raladi: AI odatda kamroq yozadi, ortiqchasini dastur o'zi qisqartiradi
     const needWords = Math.round((pages + 1 - est) * WORDS_PER_FULL_PAGE * 1.3);
     const extra = await expandOnce({ chapters, outline, topic, lang, refs, needWords, llm });
@@ -562,6 +574,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
 
   // ── BUILD (+ LibreOffice bo'lsa aniq bet soni bilan tekshirish) ──
   console.log("[mustaqil] docx...");
+  progress(92, "Word fayli yig'ilmoqda...");
   let buf = await buildDocument(specOf(), pngCache);
   let realPages = await countPagesWithLibreOffice(buf);
   if (realPages && realPages > maxPages) {

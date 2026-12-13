@@ -53,7 +53,8 @@ async function call({ system, user, provider, cfg, maxTokens }) {
 }
 
 // 2-bosqichli parallel spec generatsiya
-async function generateSpecParallel({ topic, slides, sourceContent, language, studentName, studentGroup, provider, anthropicKey, anthropicModel, openaiKey, openaiModel }) {
+async function generateSpecParallel({ topic, slides, sourceContent, language, studentName, studentGroup, provider, anthropicKey, anthropicModel, openaiKey, openaiModel, onProgress }) {
+  const progress = (pct, phase) => { try { if (onProgress) Promise.resolve(onProgress(pct, phase)).catch(() => {}); } catch (_) {} };
   const L = labels(language);
   const cfg = { anthropicKey, anthropicModel, openaiKey, openaiModel };
   // ensureStructure 3 ta slayd qo'shadi: titul + reja(agenda) + adabiyotlar(references)
@@ -62,6 +63,7 @@ async function generateSpecParallel({ topic, slides, sourceContent, language, st
 
   // ── PASS 1: OUTLINE ─────────────────────────────────────
   console.log("[taqdimot] 1-pass: outline (" + contentSlides + " mazmunli slayd)...");
+  progress(5, "Reja tuzilmoqda...");
   const o = await callParsed({
     system: outlineSystemPrompt(),
     user: outlineUserPrompt({ topic, contentSlides, sourceContent, language }),
@@ -90,6 +92,10 @@ async function generateSpecParallel({ topic, slides, sourceContent, language, st
 
   // ── PASS 2: HAR SLAYD PARALLEL ──────────────────────────
   console.log("[taqdimot] 2-pass: " + outlineSlides.length + " slayd parallel...");
+  const slTotal = outlineSlides.length || 1;
+  let slDone = 0;
+  const slideDone = () => { slDone++; progress(20 + Math.round(65 * slDone / slTotal), `Slaydlar yozilmoqda (${slDone}/${slTotal})...`); };
+  progress(20, `Slaydlar yozilmoqda (0/${slTotal})...`);
 
   // Agar biror matnda qolgan placeholder bo'lsa tozalash
   const PLACEHOLDER_RE = /^(karta|panel|element|tavsif|kirish|maqsad|qadam|xususiyat|qatlam|band|bosqich|ustun|ko'rsatkich)\s*\d+$/i;
@@ -115,8 +121,9 @@ async function generateSpecParallel({ topic, slides, sourceContent, language, st
         cleanPlaceholders(parsed);
         parsed.layout = slide.layout;
         if (!parsed.title) parsed.title = slide.title;
+        slideDone();
         return parsed;
-      })
+      }, e => { slideDone(); throw e; })
     )
   );
 

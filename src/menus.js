@@ -42,7 +42,8 @@ const FLOW_STEPS = [
 function isFlowStep(step) { return FLOW_STEPS.includes(step); }
 
 // "Orqaga" bosilganda qaysi qadamga qaytiladi. null = jarayondan chiqish (bosh menyu).
-function prevStep(step, workType) {
+// skipStudent: ism-guruh so'ralmagan bo'lsa (admin), kontent bosqichidan tilga qaytiladi
+function prevStep(step, workType, { skipStudent = false } = {}) {
   const countStep = workType === "mustaqil" ? "await_pages" : "await_slides";
   switch (step) {
     case "await_topic": return null;
@@ -51,7 +52,7 @@ function prevStep(step, workType) {
     case "await_lang": return countStep;
     case "await_student_name": return "await_lang";
     case "await_student_group": return "await_student_name";
-    case "await_content_choice": return "await_student_group";
+    case "await_content_choice": return skipStudent ? "await_lang" : "await_student_group";
     case "await_content_upload": return "await_content_choice";
     case "await_payment_method": return "await_content_choice";
     case "await_receipt": return "await_payment_method";

@@ -169,3 +169,23 @@ test("hammaga xabar faqat tasdiqdan keyin yuboriladi", async () => {
   assert.ok(calls.some((c) => c.method === "sendMessage" && c.payload.chat_id === USER && /Yangilik/.test(c.payload.text)));
   assert.ok(calls.some((c) => c.method === "sendMessage" && c.payload.chat_id === ADMIN && /Xabar yuborildi/.test(c.payload.text)));
 });
+
+test("ism-guruh: admindan so'ralmaydi, bepul foydalanuvchidan so'raladi", async () => {
+  await say(ADMIN, "🎨 Taqdimot");
+  await say(ADMIN, "Sinov mavzusi");
+  await press(ADMIN, "slides:10");
+  let cs = await press(ADMIN, "lang:uz");
+  assert.ok(!texts(cs).some((t) => /Ismingizni kiriting/.test(t)));
+  assert.ok(texts(cs).some((t) => /Kontent bormi/.test(t)));
+  cs = await say(ADMIN, "⬅️ Orqaga");                 // kontentdan → tilga
+  assert.ok(texts(cs).some((t) => /tilini tanlang/.test(t)));
+  await say(ADMIN, "❌ Bekor qilish");
+
+  db.addFreeUser(301, "", ADMIN);
+  await say(301, "🎨 Taqdimot");
+  await say(301, "Bepul mavzu");
+  await press(301, "slides:10");
+  cs = await press(301, "lang:uz");
+  assert.ok(texts(cs).some((t) => /Ismingizni kiriting/.test(t)));
+  await say(301, "❌ Bekor qilish");
+});
