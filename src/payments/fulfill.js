@@ -10,6 +10,7 @@ const { cacheKey } = require("./cache-key");
 const { generatePresentation } = require("../generator/build");
 const { generateMustaqilIsh } = require("../mustaqil/generate");
 const { config } = require("../config");
+const { startProgress } = require("./progress");
 
 let _bot = null;
 function init(bot) { _bot = bot; }
@@ -19,9 +20,6 @@ function slug(s) {
 }
 
 // Ish turiga mos so'zlar (mustaqil ish uchun "taqdimot" deb yozilmasin)
-function workNoun(order) {
-  return order.work_type === "mustaqil" ? "Mustaqil ishingiz" : "Taqdimotingiz";
-}
 function workGenitive(order) {
   return order.work_type === "mustaqil" ? "Mustaqil ish" : "Taqdimot";
 }
@@ -52,9 +50,10 @@ async function fulfillOrder(orderId) {
   }
 
   // 2) YANGI GENERATSIYA
-  try {
-    await _bot.api.sendMessage(order.user_tg_id, `✅ To'lov tasdiqlandi! ${workNoun(order)} tayyorlanmoqda, biroz kuting...`);
-  } catch (e) {}
+  // Jarayon ko'rsatkichi: bitta xabar, foiz va bosqich bilan yangilanadi
+  const paid = !!order.payment_method && order.payment_method !== "free";
+  const progress = await startProgress(_bot.api, order, { paid });
+  const onProgress = (pct, phase) => progress.update(pct, phase);
 
   const outDir = path.join(__dirname, "..", "..", "output");
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
@@ -70,14 +69,15 @@ async function fulfillOrder(orderId) {
     if (isMustaqil) {
       res = await generateMustaqilIsh({ topic: order.topic, pages: order.pages || 15,
         language: order.language || "o'zbek", studentName: order.student_name || "", studentGroup: order.student_group || "",
-        org: "", supervisor: "", sourceContent: order.content_text || "", llm: llmCfg, outFile });
+        org: "", supervisor: "", sourceContent: order.content_text || "", llm: llmCfg, outFile, onProgress });
       res.slideCount = order.pages || 15;
     } else {
       res = await generatePresentation({ topic: order.topic, slides: order.slides,
         sourceContent: order.content_text || "", language: order.language || "o'zbek",
         studentName: order.student_name || "", studentGroup: order.student_group || "",
-        llm: llmCfg, outFile });
+        llm: llmCfg, outFile, onProgress });
     }
+    await progress.update(95, "Fayl yuborilmoqda...");
 
     const caption = isMustaqil
       ? "📄 Mustaqil ishingiz tayyor!\n\n📌 Mavzu: " + order.topic + "\n📋 Sahifalar: " + (order.pages||15) + " ta"
@@ -117,13 +117,17 @@ async function fulfillOrder(orderId) {
     }
 
     updateOrder(orderId, { status: "done", file_path: outFile, file_id: fileId || null });
+    await progress.complete();
     console.log(`[fulfill] #${orderId} muvaffaqiyatli yetkazildi (provider=${res.usedProvider || llmProvider})`);
   } catch (e) {
     updateOrder(orderId, { status: "failed" });
     console.error(`[fulfill] #${orderId} GENERATSIYA XATOSI:`, e.message);
-    try {
-      await _bot.api.sendMessage(order.user_tg_id, `⚠️ ${workGenitive(order)} tayyorlashda xatolik yuz berdi. Administrator tekshirib, qayta yuboradi.`);
-    } catch (_) {}
+    const shown = await progress.fail().catch(() => false);
+    if (!shown) {
+      try {
+        await _bot.api.sendMessage(order.user_tg_id, `⚠️ ${workGenitive(order)} tayyorlashda xatolik yuz berdi. Administrator tekshirib, qayta yuboradi.`);
+      } catch (_) {}
+    }
     notifyAdmins(`❌ Buyurtma #${orderId} generatsiyada xato: ${e.message}`, orderId);
   }
 }
