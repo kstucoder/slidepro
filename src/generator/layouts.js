@@ -4,6 +4,7 @@
 // - Matn qutilarda fit:"shrink" — uzun matn avtomatik kichrayadi, hech qachon chiqib ketmaydi.
 
 const { FONTS } = require("./theme");
+const { fitText } = require("./textfit");
 
 const W = 13.3, H = 7.5;
 const MX = 0.7; // chap/o'ng tashqi margin
@@ -17,12 +18,16 @@ function liftShadow() {
 }
 
 // ---------- matn yordamchisi: margin:0 default; fit:"shrink" faqat so'ralganda ----------
+// Har bir matn qutisi uchun shrift o'lchami oldindan hisoblanadi (textfit.js),
+// shuning uchun matn PowerPoint'da ham, telefondagi ko'ruvchilarda ham ramkadan chiqmaydi.
 function txt(slide, content, opts) {
-  slide.addText(content, Object.assign({ margin: 0 }, opts));
+  const f = fitText(content, opts);
+  slide.addText(f.content, Object.assign({ margin: 0 }, f.opts));
 }
 // uzun bo'lishi mumkin bo'lgan bir qatorli sarlavhalar uchun — avtomatik kichrayadi
 function txtFit(slide, content, opts) {
-  slide.addText(content, Object.assign({ margin: 0, fit: "shrink" }, opts));
+  const f = fitText(content, opts);
+  slide.addText(f.content, Object.assign({ margin: 0, fit: "shrink" }, f.opts));
 }
 
 // ---------- modern card ----------
@@ -167,7 +172,7 @@ function statCallout(pres, slide, d, ctx) {
       card(slide, pres, c.x, c.y, c.w, c.h, t.card);
       chip(slide, pres, ctx, c.x + 0.28, c.y + 0.3, 0.62, it.icon || "check", t.tint, t.secondary, true);
       txtFit(slide, it.title || "", { x: c.x + 1.02, y: c.y + 0.28, w: c.w - 1.25, h: 0.6, fontFace: FONTS.body, fontSize: 14, bold: true, color: t.primary, valign: "middle" });
-      txtFit(slide, it.desc || "", { x: c.x + 0.3, y: c.y + 0.98, w: c.w - 0.55, h: c.h - 1.25, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, lineSpacingMultiple: 1.06, valign: "top" });
+      txtFit(slide, it.desc || "", { x: c.x + 0.3, y: c.y + 0.95, w: c.w - 0.55, h: c.h - 1.07, fontFace: FONTS.body, fontSize: 11.5, color: t.mute, lineSpacingMultiple: 1.06, valign: "top" });
     });
   }
 }
@@ -197,8 +202,10 @@ function objectives(pres, slide, d, ctx) {
     card(slide, pres, c.x, c.y, c.w, c.h, t.card);
     chip(slide, pres, ctx, c.x + 0.32, c.y + 0.34, 0.88, it.icon || "check", t.tint, t.secondary, true);
     txt(slide, `0${i + 1}`, { x: c.x + c.w - 1.15, y: c.y + 0.2, w: 0.95, h: 0.65, fontFace: FONTS.head, fontSize: 32, bold: true, color: t.tint, align: "right" });
-    txtFit(slide, it.title || "", { x: c.x + 1.35, y: c.y + 0.34, w: c.w - 2.4, h: 0.5, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, valign: "middle" });
-    txtFit(slide, it.desc || "", { x: c.x + 0.34, y: c.y + 1.28, w: c.w - 0.6, h: Math.min(0.95, c.h - 1.5), fontFace: FONTS.body, fontSize: 12, color: t.mute, lineSpacingMultiple: 1.08, valign: "top" });
+    txtFit(slide, it.title || "", { x: c.x + 1.35, y: c.y + 0.26, w: c.w - 2.4, h: 0.5, fontFace: FONTS.body, fontSize: 15, bold: true, color: t.ink, valign: "middle" });
+    // Izoh sarlavha ostida, ikonka yonida — kartaning qolgan balandligini to'liq oladi
+    // (avval bo'yi juda kichik bo'lib, matn o'qib bo'lmas darajada maydalashardi).
+    txtFit(slide, it.desc || "", { x: c.x + 1.35, y: c.y + 0.8, w: c.w - 1.65, h: Math.max(0.4, c.h - 0.95), fontFace: FONTS.body, fontSize: 13, color: t.mute, lineSpacingMultiple: 1.08, valign: "top" });
   });
 }
 
@@ -216,7 +223,7 @@ function steps(pres, slide, d, ctx) {
   const n = st.length || 1;
   const hasNote = !!d.note;
   const sy = 2.6;
-  const sh = hasNote ? 2.25 : 3.6;
+  const sh = hasNote ? 2.85 : 3.6;
   const gap = 0.18;
   const sw = (W - MX * 2 - gap * (n - 1)) / n;
   st.forEach((it, i) => {
@@ -226,15 +233,15 @@ function steps(pres, slide, d, ctx) {
     chip(slide, pres, ctx, sx + (sw - 0.78) / 2, sy + 0.32, 0.78, it.icon || "check", col, "FFFFFF", true);
     txt(slide, String(i + 1), { x: sx + 0.12, y: sy + 0.16, w: 0.5, h: 0.4, fontFace: FONTS.head, fontSize: 20, bold: true, color: t.tint });
     txtFit(slide, it.title || "", { x: sx + 0.12, y: sy + 1.2, w: sw - 0.24, h: 0.5, fontFace: FONTS.body, fontSize: 12.5, bold: true, color: t.ink, align: "center", valign: "middle" });
-    txtFit(slide, it.desc || "", { x: sx + 0.14, y: sy + 1.7, w: sw - 0.28, h: sh - 2.0, fontFace: FONTS.body, fontSize: 10.5, color: t.mute, align: "center", lineSpacingMultiple: 1.04, valign: "top" });
+    txtFit(slide, it.desc || "", { x: sx + 0.14, y: sy + 1.7, w: sw - 0.28, h: sh - 1.85, fontFace: FONTS.body, fontSize: 12, color: t.mute, align: "center", lineSpacingMultiple: 1.04, valign: "top" });
   });
 
   if (hasNote) {
     const ny = sy + sh + 0.25;
     card(slide, pres, MX, ny, W - MX * 2, 6.9 - ny, t.tint);
-    chip(slide, pres, ctx, MX + 0.32, ny + 0.32, 0.64, d.note.icon || "bolt", t.card, t.accent, true);
-    txt(slide, d.note.label || "", { x: MX + 1.1, y: ny + 0.26, w: W - MX * 2 - 1.4, h: 0.42, fontFace: FONTS.body, fontSize: 14, bold: true, color: t.primary });
-    txt(slide, d.note.text || "", { x: MX + 1.1, y: ny + 0.68, w: W - MX * 2 - 1.4, h: (6.9 - ny) - 0.8, fontFace: FONTS.body, fontSize: 13, color: t.ink, lineSpacingMultiple: 1.12, valign: "top" });
+    chip(slide, pres, ctx, MX + 0.32, ny + 0.28, 0.64, d.note.icon || "bolt", t.card, t.accent, true);
+    txt(slide, d.note.label || "", { x: MX + 1.1, y: ny + 0.16, w: W - MX * 2 - 1.4, h: 0.38, fontFace: FONTS.body, fontSize: 14, bold: true, color: t.primary });
+    txt(slide, d.note.text || "", { x: MX + 1.1, y: ny + 0.54, w: W - MX * 2 - 1.4, h: (6.9 - ny) - 0.62, fontFace: FONTS.body, fontSize: 13, color: t.ink, lineSpacingMultiple: 1.12, valign: "top" });
   }
 }
 
@@ -452,6 +459,29 @@ function metrics(pres, slide, d, ctx) {
 
 // =====================================================================
 // 10. CHART (adaptive cards + native chart + panels)
+// AI bergan diagramma ma'lumotini tozalash: "1,8" -> 1.8, son bo'lmaganlar -> 0,
+// label va qiymatlar soni tenglashtiriladi, kasr xonalariga mos format tanlanadi.
+function normalizeChartData(chart) {
+  const toNum = (v) => {
+    if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+    const n = parseFloat(String(v == null ? "" : v).replace(/\s/g, "").replace(",", ".").replace(/[^0-9.eE+-]/g, ""));
+    return Number.isFinite(n) ? n : 0;
+  };
+  let labels = (chart.labels || []).map((l) => String(l));
+  let values = (chart.values || []).map(toNum);
+  const n = Math.min(labels.length, values.length);
+  if (n > 0) { labels = labels.slice(0, n); values = values.slice(0, n); }
+  else if (values.length) labels = values.map((_, i) => String(i + 1));
+  let decimals = 0;
+  values.forEach((v) => {
+    const s = String(v);
+    const dot = s.indexOf(".");
+    if (dot >= 0 && !/e/i.test(s)) decimals = Math.max(decimals, Math.min(2, s.length - dot - 1));
+  });
+  const formatCode = decimals === 0 ? "#,##0" : decimals === 1 ? "#,##0.0" : "#,##0.00";
+  return { labels, values, formatCode };
+}
+
 // =====================================================================
 function chartLayout(pres, slide, d, ctx) {
   const { t } = ctx;
@@ -483,7 +513,8 @@ function chartLayout(pres, slide, d, ctx) {
     if (d.chart.title) txt(slide, d.chart.title, { x: MX + 0.35, y: chartY + 0.18, w: chartW - 0.7, h: 0.4, fontFace: FONTS.body, fontSize: 13, bold: true, color: t.primary });
     const type = (d.chart.type || "bar").toLowerCase();
     const chartType = type === "line" ? pres.charts.LINE : type === "pie" ? pres.charts.PIE : pres.charts.BAR;
-    const data = [{ name: d.chart.seriesName || "Series", labels: d.chart.labels || [], values: d.chart.values || [] }];
+    const cd = normalizeChartData(d.chart);
+    const data = [{ name: d.chart.seriesName || "Series", labels: cd.labels, values: cd.values }];
     slide.addChart(chartType, data, {
       x: MX + 0.2, y: chartY + 0.6, w: chartW - 0.5, h: chartH - 1.0, barDir: "col",
       chartColors: [t.secondary, t.primary, t.accent, t.good, t.bad],
@@ -491,6 +522,8 @@ function chartLayout(pres, slide, d, ctx) {
       catAxisLabelColor: t.mute, catAxisLabelFontSize: 9,
       valAxisLabelColor: t.mute, valAxisLabelFontSize: 9,
       valGridLine: { color: "E6EAED", size: 0.5 }, catGridLine: { style: "none" },
+      // Kasr sonlar yaxlitlanmasin (avval 0,25 -> 0, 1,8 -> 2 bo'lib chiqardi)
+      dataLabelFormatCode: cd.formatCode, valAxisLabelFormatCode: cd.formatCode,
       showValue: type !== "pie", showPercent: type === "pie",
       dataLabelPosition: "outEnd", dataLabelColor: t.ink, dataLabelFontSize: 9.5, dataLabelFontBold: true,
       lineSmooth: type === "line", lineSize: 3,
@@ -613,14 +646,16 @@ function agenda(pres, slide, d, ctx) {
   if (d.intro) txt(slide, d.intro, { x: MX, y: 1.7, w: W - MX * 2, h: 0.5, fontFace: FONTS.body, fontSize: 14.5, color: t.ink, valign: "top" });
   const top = d.intro ? 2.35 : 1.85;
 
-  const items = (d.items || []).slice(0, 8);
+  // Rejada barcha mazmunli slaydlar ko'rsatiladi (avval faqat 7 tasi chiqardi).
+  const items = (d.items || []).slice(0, 18);
   const n = items.length || 1;
   const twoCol = n > 5;
   const cols = twoCol ? 2 : 1;
   const rows = Math.ceil(n / cols);
-  const gapX = 0.3, gapY = 0.22;
+  const gapX = 0.3, gapY = rows > 6 ? 0.12 : 0.22;
   const colW = (W - MX * 2 - gapX * (cols - 1)) / cols;
   const rowH = Math.min(twoCol ? 1.0 : 0.95, ((6.95 - top) - gapY * (rows - 1)) / rows);
+  const chipD = Math.min(0.7, rowH - 0.12);
 
   items.forEach((it, i) => {
     const c = i % cols, r = Math.floor(i / cols);
@@ -629,10 +664,10 @@ function agenda(pres, slide, d, ctx) {
     card(slide, pres, x, y, colW, rowH, t.card);
     // katta raqam chip
     const numCol = i % 2 === 0 ? t.primary : t.secondary;
-    slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: x + 0.22, y: y + (rowH - 0.7) / 2, w: 0.7, h: 0.7, rectRadius: 0.16, fill: { color: numCol } });
-    txt(slide, String(i + 1).padStart(2, "0"), { x: x + 0.22, y: y + (rowH - 0.7) / 2, w: 0.7, h: 0.7, fontFace: FONTS.head, fontSize: 22, bold: true, color: t.card, align: "center", valign: "middle" });
-    const hasDesc = !!it.desc;
-    const tx = x + 1.12, tw = colW - 1.35;
+    slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: x + 0.22, y: y + (rowH - chipD) / 2, w: chipD, h: chipD, rectRadius: chipD * 0.23, fill: { color: numCol } });
+    txt(slide, String(i + 1).padStart(2, "0"), { x: x + 0.22, y: y + (rowH - chipD) / 2, w: chipD, h: chipD, fontFace: FONTS.head, fontSize: Math.round(22 * chipD / 0.7), bold: true, color: t.card, align: "center", valign: "middle" });
+    const hasDesc = !!it.desc && rowH >= 0.8;
+    const tx = x + 0.42 + chipD, tw = colW - 0.65 - chipD;
     if (hasDesc) {
       const padV = 0.14;
       const titleH = (rowH - padV * 2) * 0.52;
@@ -668,4 +703,4 @@ function render(pres, slide, data, ctx) {
   fn(pres, slide, data, ctx);
 }
 
-module.exports = { render, LAYOUTS, LAYOUT_NAMES };
+module.exports = { render, LAYOUTS, LAYOUT_NAMES, normalizeChartData };

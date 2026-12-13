@@ -8,6 +8,7 @@ const pptxgen = require("pptxgenjs");
 const { getPalette } = require("./theme");
 const { generateAll, iconPath } = require("./icons");
 const { render } = require("./layouts");
+const { labels } = require("./i18n");
 const { generateSpec, ensureStructure } = require("./llm");
 const { generateSpecParallel } = require("./llm2");
 
@@ -57,9 +58,10 @@ async function buildPresentation(spec, outFile) {
 
 // mavzu (+ ixtiyoriy kontent) -> 2-bosqichli PARALLEL LLM -> spec -> .pptx
 // Pass1: outline (aniq N slayd), Pass2: har slayd parallel to'liq kontent
-async function generatePresentation({ topic, slides, sourceContent, extra, palette, studentName, studentGroup, llm, outFile }) {
+async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, llm, outFile }) {
+  const L = labels(language);
   const { spec, usedProvider } = await generateSpecParallel({
-    topic, slides, sourceContent, studentName, studentGroup,
+    topic, slides, sourceContent, language, studentName, studentGroup,
     provider: (llm && llm.provider) || "anthropic",
     anthropicKey: llm && llm.anthropicKey,
     anthropicModel: (llm && llm.anthropicModel) || process.env.MODEL || "claude-sonnet-4-6",
@@ -68,7 +70,7 @@ async function generatePresentation({ topic, slides, sourceContent, extra, palet
   });
 
   // Tuzilma kafolati: titul + reja + xulosa + adabiyotlar qo'shiladi
-  ensureStructure(spec, topic);
+  ensureStructure(spec, topic, language);
 
   if (palette) spec.palette = palette;
   if (!spec.slides || !Array.isArray(spec.slides) || spec.slides.length === 0) {
@@ -81,8 +83,8 @@ async function generatePresentation({ topic, slides, sourceContent, extra, palet
     titleSlide.date = String(new Date().getFullYear());
     if (studentName || studentGroup) {
       const meta = [];
-      if (studentName) meta.push({ label: "Bajardi:", value: studentName });
-      if (studentGroup) meta.push({ label: "Guruh:", value: studentGroup });
+      if (studentName) meta.push({ label: L.student, value: studentName });
+      if (studentGroup) meta.push({ label: L.group, value: studentGroup });
       titleSlide.meta = meta;
     }
   }
