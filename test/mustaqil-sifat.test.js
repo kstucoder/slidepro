@@ -401,3 +401,24 @@ test("rejalar soni kam va bo'lib bo'lmasa reja bir marta qayta so'raladi", async
     global.fetch = realFetch;
   }
 });
+
+test("adabiyot: ichki obyekt mualliflar, JSON matn va takrorlar to'g'ri chiqadi", () => {
+  const { formatReference, dedupeReferences } = require("../src/mustaqil/finalize");
+  const a = formatReference({ authors: [{ family: "Karimov", given: "A." }, { name: "Smith J." }], year: 2020, title: "Ekologiya", publisher: "Fan" });
+  assert.equal(a, "Karimov, A., Smith J. (2020). Ekologiya. Fan.");
+  assert.ok(!/object Object/.test(a));
+  const j = formatReference('{"author":"Aliyev B.","year":2019,"title":"Quyonlar","journal":"Biologiya","volume":3,"issue":2,"pages":"10-15"}');
+  assert.equal(j, "Aliyev B. (2019). Quyonlar. Biologiya, 3(2), 10-15.");
+  assert.equal(formatReference("[object Object]"), "");
+  const d = dedupeReferences(["Aliyev B. (2019). Quyonlar.", "aliyev b (2019) quyonlar", "", "Boshqa C. (2021). Kitob."]);
+  assert.deepEqual(d, ["Aliyev B. (2019). Quyonlar.", "Boshqa C. (2021). Kitob."]);
+});
+
+test("adabiyot: bob so'rovida AI manbalarning haqiqiy nomini ko'radi", () => {
+  const { chapterUserPrompt } = require("../src/mustaqil/prompt");
+  const outline = { meta: { title: "T" }, chapters: [{ id: "intro", title: "Kirish", sections: [] }, { id: "ch1", title: "A", sections: [] }, { id: "conclusion", title: "Xulosa", sections: [] }],
+    references: [{ author: "Karimov A.", year: 2020, title: "Kitob", publisher: "Fan" }] };
+  const p = chapterUserPrompt({ outline, chapter: outline.chapters[1], language: "uz", chapterIndex: 1, totalChapters: 3 });
+  assert.ok(p.includes("[1] Karimov A. (2020). Kitob. Fan."));
+  assert.ok(!p.includes("object Object"));
+});
