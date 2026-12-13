@@ -79,6 +79,16 @@ Imzo: `X-Inpay-Signature: t=...,v1=HMAC_SHA256(sir, t + "." + tana)`. Eng kam su
 
 Admin istalgan vaqtda botdagi 🛠 Admin panel orqali har bir to'lov usulini yoqib/o'chirib qo'yishi mumkin.
 
+## Ishonchlilik
+
+- **Qotib qolgan buyurtmalar.** Bot qayta ishga tushganda to'langan, lekin tayyor bo'lmagan buyurtmalarni o'zi qayta tayyorlaydi. Ikki urinishdan keyin ham bo'lmasa, buyurtma "xato" bo'ladi va adminlarga "🔁 Qayta urinish" tugmasi bilan xabar boradi.
+- **Bir buyurtma bir marta.** Bir buyurtma bir vaqtda ikki marta tayyorlanmaydi (masalan, inPAY ikki marta xabar bersa ham).
+- **Kesh.** Tayyor fayl faqat o'sha talaba (ism, guruh, til bir xil) o'sha mavzuni qayta so'rasa qayta ishlatiladi.
+- **Suhbat holati** bazada saqlanadi, deploydan keyin foydalanuvchi qadami yo'qolmaydi.
+- **Zaxira nusxa.** `BACKUP_CHAT_ID` berilsa, bot bazaning nusxasini shu chatga yuboradi (sukut bo'yicha har 24 soatda, `BACKUP_EVERY_HOURS` bilan o'zgartiriladi). Botni o'sha chatga yoki kanalga qo'shing.
+
+Testlar: `npm test`.
+
 ## Fayl tuzilishi
 
 ```

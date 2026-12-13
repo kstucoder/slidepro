@@ -1,0 +1,30 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { cacheKey } = require("../src/payments/cache-key");
+
+const base = { work_type: "mustaqil", topic: "Quyosh energetikasi", pages: 15, student_name: "Aliyev Vali", student_group: "21-MTI-1", language: "o'zbek" };
+
+test("bir xil buyurtma bir xil kalit beradi (bo'shliq va katta-kichik harf farqi hisobga olinmaydi)", () => {
+  assert.equal(cacheKey(base), cacheKey({ ...base, topic: "  quyosh   ENERGETIKASI ", student_name: "aliyev  vali" }));
+});
+
+test("boshqa talaba ismi, guruhi yoki tili boshqa kalit beradi", () => {
+  const k = cacheKey(base);
+  assert.notEqual(k, cacheKey({ ...base, student_name: "Karimov Ali" }));
+  assert.notEqual(k, cacheKey({ ...base, student_group: "22-AT-2" }));
+  assert.notEqual(k, cacheKey({ ...base, language: "rus" }));
+});
+
+test("ish turi, son va kontent kalitni ajratadi", () => {
+  const k = cacheKey(base);
+  assert.notEqual(k, cacheKey({ ...base, work_type: "taqdimot", slides: 15 }));
+  assert.notEqual(k, cacheKey({ ...base, pages: 20 }));
+  assert.notEqual(k, cacheKey({ ...base, content_text: "manba matni" }));
+});
+
+test("maydonlar aralashib bir xil kalit chiqmaydi", () => {
+  assert.notEqual(
+    cacheKey({ ...base, student_name: "A B", student_group: "" }),
+    cacheKey({ ...base, student_name: "A", student_group: "B" }),
+  );
+});

@@ -10,6 +10,7 @@ const {
   WidthType, BorderStyle, TableLayoutType, VerticalAlign,
   NumberFormat, SectionType, UnderlineType,
 } = require("docx");
+const { labelsFor } = require("./labels");
 
 const mm = (n) => Math.round(n * 56.692);
 
@@ -238,7 +239,7 @@ function tableBlock(data, caption) {
 // A4 kontent maydoni: 257mm balandlik
 // Bloklar: Vazirlik(top) → Org chiziqlar → [bo'shliq] →
 //          MUSTAQIL ISH(markazga) → Mavzu 18pt → Talaba(o'ng) → [bo'shliq] → Shahar chiziq(pastda)
-function buildCoverPage(meta) {
+function buildCoverPage(meta, L = labelsFor(meta && meta.language)) {
   const year  = String(new Date().getFullYear());
   const UL28  = "_____________________________";   // 29 belgi ≈ 65mm (org chiziqlari uchun)
   const UL22  = "_____________________";            // 22 belgi ≈ 50mm (shahar uchun)
@@ -273,28 +274,28 @@ function buildCoverPage(meta) {
 
   return [
     // ── 1. VAZIRLIK (yuqorida, 14pt qalin) ──────────────────
-    cp([r("O'ZBEKISTON RESPUBLIKASI OLIY TA'LIM, FAN VA", true)],
+    cp([r(L.ministry[0], true)],
       { before: mm(8) }),
-    cp([r("INNOVATSIYALAR VAZIRLIGI", true)], { after: mm(10) }),
+    cp([r(L.ministry[1], true)], { after: mm(10) }),
 
     // ── 2. TASHKILOT CHIZIQLARI ──────────────────────────────
-    ulLine("UNIVERSITETI"),
-    ulLine("FAKULTETI"),
-    ulLine("KAFEDRASI"),
+    ulLine(L.university),
+    ulLine(L.faculty),
+    ulLine(L.department),
 
     // ── 3. MUSTAQIL ISH — sahifa markazida (before = katta) ──
     // Yuqori blok ≈ 55mm → MUSTAQIL ISH ≈ 120mm dan boshlaydi (markazga yaqin)
-    cp([r("MUSTAQIL ISH", true, 36)], { before: mm(44), after: mm(14) }),
+    cp([r(L.workType, true, 36)], { before: mm(44), after: mm(14) }),
 
     // ── 4. MAVZU — 18pt ──────────────────────────────────────
-    cp([r("Mavzu:", false, SZ18)], { before: mm(0) }),
+    cp([r(L.topic, false, SZ18)], { before: mm(0) }),
     cp([r('"' + (meta.title || "") + '"', true, SZ18)],
       { before: mm(4), after: mm(18) }),
 
     // ── 5. TALABA MA'LUMOTLARI (o'ng tomondan) ───────────────
-    rp([r("Bajardi:  "), r(meta.student_name || "____________________", true)]),
-    rp([r("Guruh:    "), r(meta.student_group || "____________________", true)]),
-    rp([r("Tekshirdi:"), r("  " + (meta.supervisor || "____________________"), true)]),
+    rp([r(L.doneBy), r(meta.student_name || "____________________", true)]),
+    rp([r(L.group), r(meta.student_group || "____________________", true)]),
+    rp([r(L.checkedBy), r("  " + (meta.supervisor || "____________________"), true)]),
 
     // ── 6. SHAHAR + YIL — sahifa pastida ─────────────────────
     // before = katta qiymat → yil sahifa pastiga siqadi
@@ -305,16 +306,16 @@ function buildCoverPage(meta) {
 
 // ─── REJA SAHIFASI ──────────────────────────────────────────
 // 2-sahifa: "Mavzu: ..." + "REJA" + raqamlangan bo'limlar ro'yxati
-function buildReja(chapters, meta) {
+function buildReja(chapters, meta, L = labelsFor(meta && meta.language)) {
   const nodes = [];
   // Mavzu takrorlanadi
   nodes.push(new Paragraph({
-    children: [new TextRun({ text: `Mavzu: ${meta.title || ""}`, font: FONT, size: FONT_SIZE, bold: true, color: BLACK })],
+    children: [new TextRun({ text: `${L.topic} ${meta.title || ""}`, font: FONT, size: FONT_SIZE, bold: true, color: BLACK })],
     alignment: AlignmentType.CENTER, spacing: { line: 280, after: mm(4) }, indent: undefined,
   }));
   // REJA sarlavhasi
   nodes.push(new Paragraph({
-    children: [new TextRun({ text: "REJA", font: FONT, size: FONT_SIZE, bold: true, color: BLACK })],
+    children: [new TextRun({ text: L.plan, font: FONT, size: FONT_SIZE, bold: true, color: BLACK })],
     alignment: AlignmentType.CENTER, spacing: { line: 280, after: mm(4) }, indent: undefined,
   }));
 
@@ -325,9 +326,9 @@ function buildReja(chapters, meta) {
   chapters.forEach((ch) => {
     const title = stripBob(ch.title || "");
     if (ch.id === "intro") {
-      list.push({ num: String(mainNum++), text: title || "Kirish", level: 1 });
+      list.push({ num: String(mainNum++), text: title || L.intro, level: 1 });
     } else if (ch.id === "conclusion") {
-      list.push({ num: String(mainNum++), text: title || "Xulosa", level: 1 });
+      list.push({ num: String(mainNum++), text: title || L.conclusion, level: 1 });
     } else {
       // asosiy bo'lim
       list.push({ num: String(mainNum), text: title, level: 1 });
@@ -365,7 +366,7 @@ function buildReja(chapters, meta) {
 }
 
 // ─── BOB KONTENTI ──────────────────────────────────────────
-function buildChapterContent(chapter, pngCache, isFirst) {
+function buildChapterContent(chapter, pngCache, isFirst, L = labelsFor()) {
   const nodes = [];
   // Har bir bo'lim (kirish, xulosa, asosiy) yangi sahifadan boshlanadi
   // isFirst = true bo'lsa — REJA'dan keyin birinchi bo'lim, pageBreak allaqachon bor
@@ -389,21 +390,21 @@ function buildChapterContent(chapter, pngCache, isFirst) {
         const media = pngCache && pngCache.get("f_" + item.number);
         if (media) {
           nodes.push(...imageBlock(media,
-            `(${item.number || ""}-formula. ${item.caption || item.display_text || ""})`));
+            `(${L.formula(item.number || "")}. ${item.caption || item.display_text || ""})`));
         } else {
           nodes.push(new Paragraph({
             children: [new TextRun({ text: item.display_text || item.latex || "", font: FONT, size: FONT_SIZE, italics: true, color: BLACK })],
             spacing: { ...LINE_SPACING, before: mm(3), after: mm(3) },
             alignment: AlignmentType.CENTER, indent: undefined,
           }));
-          if (item.caption) nodes.push(captionPara(`(${item.number||""})-formula. ${item.caption}`));
+          if (item.caption) nodes.push(captionPara(`(${L.formula(item.number || "")}. ${item.caption})`));
         }
         break;
       }
       case "chart": {
         const media = pngCache && pngCache.get("c_" + item.number);
         if (media) {
-          nodes.push(...imageBlock(media, item.caption || `${item.number||""}-rasm. ${item.title||""}`));
+          nodes.push(...imageBlock(media, item.caption || L.figure(item.number || "", item.title || "")));
         } else {
           // Render qilinmagan bo'lsa — ma'lumotni matn ko'rinishida ko'rsatamiz,
           // hech bo'lmaganda grafik ma'lumoti hujjatda yo'qolmaydi
@@ -411,9 +412,9 @@ function buildChapterContent(chapter, pngCache, isFirst) {
           const labels = Array.isArray(item.labels) ? item.labels : [];
           const values = Array.isArray(item.values) ? item.values : [];
           const dataStr = labels.map((l, i) => `${l}: ${values[i] != null ? values[i] : "?"}`).join("; ");
-          nodes.push(captionPara(item.caption || `${item.number||""}-rasm. ${item.title||""}`));
+          nodes.push(captionPara(item.caption || L.figure(item.number || "", item.title || "")));
           nodes.push(new Paragraph({
-            children: [new TextRun({ text: `[Grafik: ${item.title || ""} — ${dataStr}]`, font: FONT, size: FONT_SIZE, italics: true, color: BLACK })],
+            children: [new TextRun({ text: `[${L.chartText}: ${item.title || ""} — ${dataStr}]`, font: FONT, size: FONT_SIZE, italics: true, color: BLACK })],
             spacing: { ...LINE_SPACING, before: mm(2), after: mm(2) },
             alignment: AlignmentType.CENTER, indent: undefined,
           }));
@@ -421,7 +422,7 @@ function buildChapterContent(chapter, pngCache, isFirst) {
         break;
       }
       case "table":
-        nodes.push(...tableBlock(item, item.caption || `${item.number||""}-jadval. ${item.title||""}`));
+        nodes.push(...tableBlock(item, item.caption || L.table(item.number || "", item.title || "")));
         break;
     }
   });
@@ -429,10 +430,10 @@ function buildChapterContent(chapter, pngCache, isFirst) {
 }
 
 // ─── ADABIYOTLAR RO'YXATI ──────────────────────────────────
-function buildReferences(refs = []) {
+function buildReferences(refs = [], L = labelsFor()) {
   const nodes = [
     pageBreakPara(),
-    heading1("FOYDALANILGAN ADABIYOTLAR RO'YXATI"),
+    heading1(L.references),
     ...emptyLine(1),
   ];
   refs.forEach((ref, i) => {
@@ -456,17 +457,18 @@ async function buildDocument(fullSpec, pngCache) {
   // Joriy yilni majburiy o'rnatish (LLM eski yil yozishi mumkin)
   if (meta) meta.year = String(new Date().getFullYear());
 
-  const coverNodes = buildCoverPage(meta);
-  const rejaNodes  = buildReja(chapters, meta);
+  const L = labelsFor(meta && meta.language);
+  const coverNodes = buildCoverPage(meta, L);
+  const rejaNodes  = buildReja(chapters, meta, L);
 
   const contentNodes = [];
   chapters.forEach((ch, i) => {
     // Birinchi bo'lim REJA'dan keyin keladi — pageBreak allaqachon REJA oxirida bor
-    const chNodes = buildChapterContent(ch, pngCache, i === 0);
+    const chNodes = buildChapterContent(ch, pngCache, i === 0, L);
     contentNodes.push(...chNodes);
   });
 
-  const refNodes = buildReferences(references);
+  const refNodes = buildReferences(references, L);
 
   const footerPara = new Paragraph({
     children: [new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: 24, color: BLACK })],
@@ -511,4 +513,4 @@ async function buildDocument(fullSpec, pngCache) {
   return Packer.toBuffer(doc);
 }
 
-module.exports = { buildDocument };
+module.exports = { buildDocument, buildCoverPage, buildReja, buildReferences };

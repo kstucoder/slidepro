@@ -9,13 +9,16 @@ const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
 const inpay = require("./payments/inpay");
 const { startServer } = require("./server");
+const { recoverStuckOrders } = require("./payments/order-recovery");
+const { startBackups } = require("./backup");
 
 assertConfig();
 db.seedDefaults(config.defaults);
 
 const bot = new Bot(config.botToken);
 fulfill.init(bot);
-bot.use(session({ initial: () => ({ step: "idle", draft: {} }) }));
+// Suhbat holati bazada: deploy/restartdan keyin foydalanuvchi qolgan joyidan davom etadi
+bot.use(session({ initial: () => ({ step: "idle", draft: {} }), storage: db.createSessionStorage() }));
 
 function esc(s) { return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
@@ -355,7 +358,7 @@ async function askLang(ctx) {
 async function askContent(ctx) {
   await ctx.reply(
     "📎 Kontent bormi?\n\n"+
-    "• <b>Yuklayman</b> — .docx/.txt/.pdf yoki matn berасиз\n"+
+    "• <b>Yuklayman</b> — .docx/.txt/.pdf yoki matn berasiz\n"+
     "• <b>AI yozsin</b> — mavzudan avtomatik yaratiladi",
     { parse_mode:"HTML", reply_markup: contentInline() }
   );
@@ -456,11 +459,26 @@ bot.on("message:text", async (ctx) => {
     db.removeFreeUser(id); ctx.session.step="idle"; return ctx.reply("✅ O'chirildi: "+id);
   }
 
+  if (step === "await_receipt")
+    return ctx.reply("🧾 To'lov chekini <b>rasm</b> (skrinshot) sifatida yuboring.\n\nBekor qilish: /cancel", { parse_mode:"HTML" });
+  if (BUTTON_STEPS.includes(step))
+    return ctx.reply("👆 Yuqoridagi tugmalardan birini tanlang.\n\nBekor qilish: /cancel");
+
   if (step === "idle") return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
 });
 
+// Javob sifatida tugma kutiladigan qadamlar (matn yozilsa yo'l-yo'riq beriladi)
+const BUTTON_STEPS = ["await_pages","await_slides","await_lang","await_content_choice","await_payment_method"];
+
 // ── FAYL ───────────────────────────────────────────────────
 bot.on("message:document", async (ctx) => {
+  // Chekni rasm emas, fayl qilib yuborishsa ham qabul qilamiz
+  if (ctx.session.step === "await_receipt") {
+    const d = ctx.message.document;
+    if (/^image\//.test(d.mime_type || "") || /\.(jpe?g|png|webp|heic|pdf)$/i.test(d.file_name || ""))
+      return handleReceipt(ctx, { kind: "document", fileId: d.file_id });
+    return ctx.reply("🧾 Chekni rasm (skrinshot) yoki PDF sifatida yuboring.");
+  }
   if (ctx.session.step !== "await_content_upload") return;
   const doc = ctx.message.document, name = doc.file_name||"file", ext = path.extname(name).toLowerCase();
   if (![".txt",".md",".docx",".pdf"].includes(ext)) return ctx.reply("Faqat .txt, .docx yoki .pdf.");
@@ -577,12 +595,16 @@ bot.callbackQuery(/^pay:(manual|inpay)$/, async (ctx) => {
 // ── CHEK (RASM) ────────────────────────────────────────────
 bot.on("message:photo", async (ctx) => {
   if (ctx.session.step !== "await_receipt") { console.log("[photo] step="+ctx.session.step); return; }
+  const photo = ctx.message.photo[ctx.message.photo.length-1].file_id;
+  return handleReceipt(ctx, { kind: "photo", fileId: photo });
+});
+
+async function handleReceipt(ctx, receipt) {
   const orderId = ctx.session.draft.orderId;
   const order = orderId ? db.getOrder(orderId) : null;
   if (!order) return ctx.reply("Buyurtma topilmadi. /start bilan qaytadan.");
   db.updateOrder(orderId, { status:"awaiting_approval" });
   ctx.session.step = "idle";
-  const photo = ctx.message.photo[ctx.message.photo.length-1].file_id;
   const isMustaqil = order.work_type === "mustaqil";
   const cap = (isMustaqil ? "📝 Mustaqil ish cheki" : "🧾 Taqdimot cheki")+"\n\n"+
     "Buyurtma: #"+orderId+"\nMavzu: "+order.topic+"\n"+
@@ -594,7 +616,11 @@ bot.on("message:photo", async (ctx) => {
   const adminIds = [...new Set([...config.adminIds, ...db.listAdmins().map(a=>a.tg_id)])];
   let notified = false;
   for (const admin of adminIds) {
-    try { await bot.api.sendPhoto(admin, photo, { caption: cap, reply_markup: kb }); notified=true; }
+    try {
+      if (receipt.kind === "photo") await bot.api.sendPhoto(admin, receipt.fileId, { caption: cap, reply_markup: kb });
+      else await bot.api.sendDocument(admin, receipt.fileId, { caption: cap, reply_markup: kb });
+      notified=true;
+    }
     catch(e) { console.error("[photo] admin "+admin+" xato:", e.message); }
   }
   if (isAdmin(ctx.from.id)) {
@@ -603,7 +629,7 @@ bot.on("message:photo", async (ctx) => {
     await ctx.reply("✅ Chek qabul qilindi. Administrator tasdiqlaydi ⏳");
   }
   if (!notified) console.error("[photo] DIQQAT: adminlarga yuborilmadi. ids="+JSON.stringify(adminIds));
-});
+}
 
 // ── TASDIQLASH / RAD ───────────────────────────────────────
 bot.callbackQuery(/^approve:(\d+)$/, async (ctx) => {
@@ -628,6 +654,9 @@ bot.callbackQuery(/^reject:(\d+)$/, async (ctx) => {
   const orderId = parseInt(ctx.match[1],10);
   const order = db.getOrder(orderId);
   if (!order) return ctx.answerCallbackQuery({text:"Topilmadi",show_alert:true});
+  // To'langan, tayyorlanayotgan yoki tayyor buyurtmani rad etib bo'lmaydi
+  if (!["awaiting_approval","awaiting_payment"].includes(order.status))
+    return ctx.answerCallbackQuery({text:"Bu buyurtma holati: "+statusLabel(order.status)+". Rad etib bo'lmaydi.",show_alert:true});
   db.updateOrder(orderId, { status:"rejected" });
   await ctx.answerCallbackQuery({text:"Rad etildi ❌"});
   const addText = "\n\n❌ RAD ETILDI (admin: "+ctx.from.id+")";
@@ -637,6 +666,21 @@ bot.callbackQuery(/^reject:(\d+)$/, async (ctx) => {
     else if (msg?.text) await ctx.editMessageText(msg.text+addText);
   } catch(_){}
   try { await bot.api.sendMessage(order.user_tg_id, "❌ Buyurtma #"+orderId+" rad etildi. Administrator bilan bog'laning."); } catch(_){}
+});
+
+// ── QAYTA URINISH (admin) ──────────────────────────────────
+// Faqat to'lovi tasdiqlangan (paid_at bor), lekin tayyorlashda xato bergan buyurtma uchun
+bot.callbackQuery(/^retry:(\d+)$/, async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery({text:"Ruxsat yo'q",show_alert:true});
+  const orderId = parseInt(ctx.match[1],10);
+  const order = db.getOrder(orderId);
+  if (!order) return ctx.answerCallbackQuery({text:"Topilmadi",show_alert:true});
+  if (order.status !== "failed" || !order.paid_at)
+    return ctx.answerCallbackQuery({text:"Holati: "+statusLabel(order.status)+". Qayta urinish faqat to'langan va xato bergan buyurtmaga.",show_alert:true});
+  db.updateOrder(orderId, { status:"paid" });
+  await ctx.answerCallbackQuery({text:"Qayta tayyorlanmoqda 🔁"});
+  try { await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard() }); } catch(_){}
+  fulfill.fulfillOrder(orderId).catch((e)=>console.error("[retry]:",e.message));
 });
 
 // ── STATUS ─────────────────────────────────────────────────
@@ -658,6 +702,21 @@ async function main() {
   console.log("Bot ishga tushdi.");
   console.log("Super adminlar:", config.adminIds.join(", "));
   if (inpay.isConfigured()) { inpay.startPolling(); console.log("inPAY: holat so'rash yoqildi."); }
+  startBackups({
+    chatId: config.backupChatId, everyHours: config.backupEveryHours,
+    deps: {
+      backupTo: db.backupTo,
+      sendDocument: (chatId, file, caption) => bot.api.sendDocument(chatId, new InputFile(file), { caption }),
+    },
+  });
+  // Restart paytida yarim yo'lda qolgan buyurtmalar (fon rejimida, botni to'xtatmaydi)
+  setTimeout(() => {
+    recoverStuckOrders({
+      listOrdersByStatuses: db.listOrdersByStatuses, updateOrder: db.updateOrder,
+      fulfillOrder: fulfill.fulfillOrder, notifyAdmins: fulfill.notifyAdmins,
+    }).then((r) => { if (r.retried.length || r.failed.length) console.log("[recovery]", JSON.stringify(r)); })
+      .catch((e) => console.error("[recovery] xato:", e.message));
+  }, 5_000);
   bot.start();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

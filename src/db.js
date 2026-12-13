@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS free_users (
   granted_by INTEGER,
   created_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS sessions (
+  key TEXT PRIMARY KEY,
+  value TEXT,
+  updated_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS cache (
   cache_key TEXT PRIMARY KEY,
   file_id TEXT,
@@ -70,6 +75,7 @@ CREATE TABLE IF NOT EXISTS cache (
 // eski bazaga yangi ustunlar qo'shish (migratsiya)
 const migrate = (col, def="TEXT") => { try { db.prepare("SELECT "+col+" FROM orders LIMIT 1").get(); } catch(e) { try { db.exec("ALTER TABLE orders ADD COLUMN "+col+" "+def); } catch(_) {} } };
 migrate("file_id"); migrate("work_type"); migrate("pages","INTEGER"); migrate("student_name"); migrate("student_group"); migrate("language");
+migrate("attempts","INTEGER DEFAULT 0");
 
 
 // ---- settings ----
@@ -137,6 +143,14 @@ function listRecentOrders(limit = 20) {
 function findOrderByProviderTx(tx) {
   return db.prepare("SELECT * FROM orders WHERE provider_tx = ?").get(tx);
 }
+// To'langan buyurtmani tayyorlashga "band qilish": faqat holati 'paid' bo'lsa o'tadi.
+// Bir vaqtda ikki joydan chaqirilsa ham buyurtma faqat bir marta tayyorlanadi.
+function claimOrderForGeneration(id, now = Date.now()) {
+  const info = db.prepare(`UPDATE orders
+    SET status = 'generating', paid_at = COALESCE(paid_at, ?), attempts = COALESCE(attempts, 0) + 1
+    WHERE id = ? AND status = 'paid'`).run(now, id);
+  return info.changes === 1;
+}
 // status bo'yicha buyurtmalar (tasdiqlangan / tasdiqlanmagan ajratish uchun)
 function listOrdersByStatuses(statuses, limit = 20) {
   const ph = statuses.map(() => "?").join(",");
@@ -170,6 +184,32 @@ function setCache(key, fileId, topic, slides, channelMsgId) {
 }
 function deleteCache(key) { db.prepare("DELETE FROM cache WHERE cache_key = ?").run(key); }
 
+// ---- suhbat holati (grammY sessiyasi) ----
+// Xotirada emas, bazada saqlanadi: deploy yoki restartdan keyin foydalanuvchi
+// (masalan, chek yuborayotgan) qayerda qolgan bo'lsa, o'sha joydan davom etadi.
+function createSessionStorage(database = db) {
+  const readStmt = database.prepare("SELECT value FROM sessions WHERE key = ?");
+  const writeStmt = database.prepare(`INSERT INTO sessions(key,value,updated_at) VALUES(?,?,?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`);
+  const deleteStmt = database.prepare("DELETE FROM sessions WHERE key = ?");
+  return {
+    read(key) {
+      const row = readStmt.get(String(key));
+      if (!row) return undefined;
+      try { return JSON.parse(row.value); } catch (_) { return undefined; }
+    },
+    write(key, value) { writeStmt.run(String(key), JSON.stringify(value), Date.now()); },
+    delete(key) { deleteStmt.run(String(key)); },
+  };
+}
+
+// ---- zaxira nusxa ----
+// Ishlayotgan bazadan izchil nusxa (WAL bilan ham to'g'ri ishlaydi).
+async function backupTo(filePath) {
+  await db.backup(filePath);
+  return filePath;
+}
+
 module.exports = {
   db, getSetting, setSetting, getAllSettings, seedDefaults,
   upsertUser, createOrder, getOrder, updateOrder,
@@ -177,4 +217,5 @@ module.exports = {
   addAdmin, removeAdmin, isDbAdmin, listAdmins,
   addFreeUser, removeFreeUser, isFreeUser, listFreeUsers,
   getCache, setCache, deleteCache,
+  claimOrderForGeneration, createSessionStorage, backupTo,
 };

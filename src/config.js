@@ -29,6 +29,10 @@ const config = {
   // Tayyor fayllar yuboriladigan kanal (kesh uchun ham). Mas: -1001234567890 yoki @kanal
   deliveryChannelId: process.env.DELIVERY_CHANNEL_ID || "",
 
+  // Kunlik baza zaxirasi yuboriladigan yopiq kanal yoki chat. Bo'sh bo'lsa zaxira o'chiq.
+  backupChatId: process.env.BACKUP_CHAT_ID || "",
+  backupEveryHours: intEnv("BACKUP_EVERY_HOURS", 24),
+
   // DB yo'li (Railway/Render'da volume ulang)
   dbPath: process.env.DB_PATH || "./data/bot.sqlite",
 

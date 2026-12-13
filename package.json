@@ -1,11 +1,12 @@
 {
   "name": "taqdimot-bot",
   "version": "1.0.0",
-  "description": "Telegram bot: mavzu/kontentdan professional PowerPoint taqdimot yaratuvchi, manual+Click+Payme to'lovli",
+  "description": "Telegram bot: taqdimot (PowerPoint) va mustaqil ish (Word) yaratuvchi, inPAY va karta orqali to'lovli",
   "main": "src/bot.js",
   "type": "commonjs",
   "scripts": {
     "start": "node src/bot.js",
+    "test": "node --test test/*.test.js",
     "icons": "node -e \"require('./src/generator/build').ensureIcons(require('./src/generator/theme').getPalette('ocean')).then(()=>console.log('ok'))\""
   },
   "dependencies": {

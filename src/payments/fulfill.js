@@ -4,9 +4,9 @@
 
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
 const { InputFile } = require("grammy");
-const { getOrder, updateOrder, getSetting, getCache, setCache } = require("../db");
+const { getOrder, updateOrder, getSetting, getCache, setCache, claimOrderForGeneration } = require("../db");
+const { cacheKey } = require("./cache-key");
 const { generatePresentation } = require("../generator/build");
 const { generateMustaqilIsh } = require("../mustaqil/generate");
 const { config } = require("../config");
@@ -18,25 +18,20 @@ function slug(s) {
   return (s || "taqdimot").toLowerCase().replace(/[^a-z0-9\u0400-\u04FF]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "taqdimot";
 }
 
-// kesh kaliti: ish turi + mavzu (normallashtirilgan) + son + kontent xeshi
-// MUHIM: work_type kalitda bo'lishi shart — aks holda bir xil mavzuli
-// taqdimot va mustaqil ish to'qnashib, noto'g'ri fayl yuborilishi mumkin.
-function cacheKey(order) {
-  const norm = (order.topic || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const contentHash = order.content_text
-    ? crypto.createHash("md5").update(order.content_text).digest("hex").slice(0, 8)
-    : "ai";
-  const wt = order.work_type || "taqdimot";
-  const count = wt === "mustaqil" ? (order.pages || "?") : (order.slides || "?");
-  return `${wt}|${norm}|${count}|${contentHash}`;
+// Ish turiga mos so'zlar (mustaqil ish uchun "taqdimot" deb yozilmasin)
+function workNoun(order) {
+  return order.work_type === "mustaqil" ? "Mustaqil ishingiz" : "Taqdimotingiz";
+}
+function workGenitive(order) {
+  return order.work_type === "mustaqil" ? "Mustaqil ish" : "Taqdimot";
 }
 
 async function fulfillOrder(orderId) {
+  // Faqat to'langan ('paid') buyurtma tayyorlanadi; bir vaqtda ikki marta chaqirilsa
+  // ham ikkinchisi shu yerda to'xtaydi.
+  if (!claimOrderForGeneration(orderId)) return;
   const order = getOrder(orderId);
   if (!order) return;
-  if (order.status === "done" || order.status === "generating") return;
-
-  updateOrder(orderId, { status: "generating", paid_at: Date.now() });
   const key = cacheKey(order);
 
   // 1) KESH TEKSHIRUVI — bir xil ish avval yaratilganmi?
@@ -58,7 +53,7 @@ async function fulfillOrder(orderId) {
 
   // 2) YANGI GENERATSIYA
   try {
-    await _bot.api.sendMessage(order.user_tg_id, "✅ To'lov tasdiqlandi! Taqdimotingiz tayyorlanmoqda, biroz kuting...");
+    await _bot.api.sendMessage(order.user_tg_id, `✅ To'lov tasdiqlandi! ${workNoun(order)} tayyorlanmoqda, biroz kuting...`);
   } catch (e) {}
 
   const outDir = path.join(__dirname, "..", "..", "output");
@@ -74,7 +69,7 @@ async function fulfillOrder(orderId) {
     let res;
     if (isMustaqil) {
       res = await generateMustaqilIsh({ topic: order.topic, pages: order.pages || 15,
-        language: "o\'zbek", studentName: order.student_name || "", studentGroup: order.student_group || "",
+        language: order.language || "o'zbek", studentName: order.student_name || "", studentGroup: order.student_group || "",
         org: "", supervisor: "", sourceContent: order.content_text || "", llm: llmCfg, outFile });
       res.slideCount = order.pages || 15;
     } else {
@@ -127,17 +122,21 @@ async function fulfillOrder(orderId) {
     updateOrder(orderId, { status: "failed" });
     console.error(`[fulfill] #${orderId} GENERATSIYA XATOSI:`, e.message);
     try {
-      await _bot.api.sendMessage(order.user_tg_id, "⚠️ Taqdimot yaratishda xatolik yuz berdi. Administrator bilan bog'laning.");
+      await _bot.api.sendMessage(order.user_tg_id, `⚠️ ${workGenitive(order)} tayyorlashda xatolik yuz berdi. Administrator tekshirib, qayta yuboradi.`);
     } catch (_) {}
-    notifyAdmins(`❌ Buyurtma #${orderId} generatsiyada xato: ${e.message}`);
+    notifyAdmins(`❌ Buyurtma #${orderId} generatsiyada xato: ${e.message}`, orderId);
   }
 }
 
-function notifyAdmins(text) {
+// retryOrderId berilsa, xabar ostida admin uchun "Qayta urinish" tugmasi chiqadi
+function notifyAdmins(text, retryOrderId) {
   let ids = [...config.adminIds];
   try { const { listAdmins } = require("../db"); ids = ids.concat(listAdmins().map((a) => a.tg_id)); } catch (_) {}
   ids = [...new Set(ids)];
-  for (const id of ids) { _bot.api.sendMessage(id, text).catch(() => {}); }
+  const opts = retryOrderId
+    ? { reply_markup: { inline_keyboard: [[{ text: "🔁 Qayta urinish", callback_data: "retry:" + retryOrderId }]] } }
+    : undefined;
+  for (const id of ids) { _bot.api.sendMessage(id, text, opts).catch(() => {}); }
 }
 
 module.exports = { init, fulfillOrder, notifyAdmins, cacheKey };
