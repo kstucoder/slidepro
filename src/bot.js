@@ -6,6 +6,7 @@ const { config, assertConfig } = require("./config");
 const db = require("./db");
 const { calcPrice, calcMustaqilPrice, priceSettings, currency, formatAmount } = require("./pricing");
 const menus = require("./menus");
+const { requiresStudentDetails } = require("./order-flow");
 const { BTN } = menus;
 const { extractText, cleanText } = require("./content/extract");
 const fulfill = require("./payments/fulfill");
@@ -132,7 +133,8 @@ bot.hears(BTN.back, async (ctx) => {
     ctx.session.step = "idle";
     return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
   }
-  const prev = menus.prevStep(step, ctx.session.draft.workType);
+  const prev = menus.prevStep(step, ctx.session.draft.workType,
+    { skipStudent: !requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) }) });
   if (!prev) return cancelFlow(ctx);
   if (step === "await_receipt") dropPendingOrder(ctx);
   return askStep(ctx, prev);
@@ -598,8 +600,14 @@ bot.callbackQuery(/^lang:(uz|ru|en)$/, async (ctx) => {
   await ctx.answerCallbackQuery();
   const langMap = { uz:"o'zbek", ru:"rus", en:"ingliz" };
   ctx.session.draft.language = langMap[ctx.match[1]];
-  ctx.session.step = "await_student_name";
   await ctx.editMessageText("✅ Til: "+langMap[ctx.match[1]]);
+  // Admindan ism-guruh so'ralmaydi: to'g'ridan-to'g'ri kontent bosqichiga
+  if (!requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) })) {
+    ctx.session.draft.studentName = ""; ctx.session.draft.studentGroup = "";
+    ctx.session.step = "await_content_choice";
+    return askContent(ctx);
+  }
+  ctx.session.step = "await_student_name";
   await ctx.reply("👤 Ismingizni kiriting (F.I.Sh.):\n\n<i>Masalan: Toshmatov Jasur Hamidovich</i>", { parse_mode:"HTML" });
 });
 
@@ -847,7 +855,7 @@ async function proceedToPayment(ctx) {
     "📌 Mavzu: "+esc(d.topic)+"\n"+
     (isMustaqil ? "📄 Sahifalar: "+(d.pages||15)+" ta (Word .docx)\n" : "🎨 Slaydlar: "+(d.slides||10)+" ta (PowerPoint)\n")+
     "🌐 Til: "+esc(d.language||"o'zbek")+"\n"+
-    "👤 "+esc(d.studentName||"—")+" — "+esc(d.studentGroup||"—")+"\n"+
+    ((d.studentName||d.studentGroup) ? "👤 "+esc(d.studentName||"—")+" — "+esc(d.studentGroup||"—")+"\n" : "")+
     "📎 Kontent: "+(d.has_content ? "yuklangan" : "AI yaratadi")+"\n\n"+
     "💰 <b>Narx: "+formatAmount(amount)+" "+currency()+"</b>\n\nTo'lov usuli:",
     { parse_mode:"HTML", reply_markup: methods }
