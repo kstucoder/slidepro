@@ -316,12 +316,13 @@ function checkFormula(item) {
 }
 
 // Matndagi kichik bo'lim raqamlarini reja bilan moslash:
-// Kirish = 1, keyingi asosiy bo'limlar 2, 3, ... → sarlavhalar "2.1.", "2.2." ...
+// faqat asosiy rejalar raqamlanadi (1, 2, 3, ...) → sarlavhalar "1.1.", "1.2." ...
+// Kirish va Xulosa raqamsiz, ularda ichki sarlavha bo'lmaydi.
 function syncHeadingNumbers(chapters) {
   let num = 0, changed = 0;
   (chapters || []).forEach((ch) => {
-    num++;
     if (!isMain(ch)) return;
+    num++;
     let k = 0;
     (ch.content || []).forEach((item) => {
       if (item.type !== "heading" || Number(item.level) !== 2) return;
@@ -334,7 +335,85 @@ function syncHeadingNumbers(chapters) {
   return changed;
 }
 
+// Kirish va Xulosada ichki bo'limlar bo'lmaydi: sarlavhalar olib tashlanadi, matn qoladi
+function flattenIntroConclusion(chapters) {
+  let removed = 0;
+  (chapters || []).forEach((ch) => {
+    if (isMain(ch) || !Array.isArray(ch.content)) return;
+    const before = ch.content.length;
+    ch.content = ch.content.filter((c) => c && c.type !== "heading");
+    removed += before - ch.content.length;
+    ch.sections = [];
+  });
+  return removed;
+}
+
+// Rejada kamida `min` ta asosiy band bo'lsin. AI kamroq bersa, eng ko'p kichik
+// bo'limli bandning kichik bo'limlari alohida rejalarga bo'linadi (AI so'rovisiz).
+// Qaytaradi: asosiy bandlar soni (min dan kam bo'lsa — bo'lib bo'lmadi).
+function ensureMainChapters(outline, min = 3) {
+  const chapters = (outline && outline.chapters) || [];
+  for (let guard = 0; guard < 10; guard++) {
+    const mains = chapters.filter(isMain);
+    if (mains.length >= min) return mains.length;
+    const need = min - mains.length;
+    const src = mains.slice().sort((x, y) => (y.sections || []).length - (x.sections || []).length)[0];
+    const secs = ((src && src.sections) || []).filter((t) => t && String(t.title || "").trim());
+    if (!src || secs.length < 2) return mains.length;
+    const parts = Math.min(secs.length, need + 1);
+    const groups = [];
+    let i = 0;
+    for (let gi = 0; gi < parts; gi++) {
+      const size = Math.floor(secs.length / parts) + (gi < secs.length % parts ? 1 : 0);
+      groups.push(secs.slice(i, i + size));
+      i += size;
+    }
+    const wt = Number(src.word_target) || 0;
+    const made = groups.map((g, gi) => {
+      const base = gi === 0 ? { ...src }
+        : { ...src, formula_count: 0, formula_plans: [], chart_count: 0, chart_type: null, chart_plans: [], table_count: 0 };
+      return {
+        ...base,
+        id: `${src.id || "ch"}_${gi + 1}`,
+        title: gi === 0 ? src.title : String(g[0].title).trim(),
+        sections: gi === 0 ? g : g.slice(1),
+        word_target: wt ? Math.max(200, Math.round(wt / groups.length)) : base.word_target,
+      };
+    });
+    chapters.splice(chapters.indexOf(src), 1, ...made);
+  }
+  return chapters.filter(isMain).length;
+}
+
+// AI ba'zan adabiyotni obyekt ko'rinishida beradi ("[object Object]" chiqmasin)
+function formatReference(r) {
+  if (r == null) return "";
+  if (typeof r === "string") return r.trim();
+  if (typeof r !== "object") return String(r).trim();
+  if (typeof r.text === "string" && r.text.trim()) return r.text.trim();
+  if (typeof r.citation === "string" && r.citation.trim()) return r.citation.trim();
+  const list = (v) => Array.isArray(v) ? v.filter(Boolean).map(String).join(", ") : (v ? String(v) : "");
+  const authors = list(r.authors || r.author || r.muallif || r.mualliflar);
+  const year = r.year || r.yil || r.date || "";
+  const title = r.title || r.nomi || r.name || "";
+  const src = r.journal || r.publisher || r.source || r.nashriyot || r.container || "";
+  const vol = r.volume ? String(r.volume) + (r.issue ? `(${r.issue})` : "") : "";
+  const pages = r.pages || "";
+  const link = r.doi ? (String(r.doi).startsWith("http") ? r.doi : `https://doi.org/${r.doi}`) : (r.url || "");
+  let out = "";
+  if (authors) out += authors.replace(/\.?$/, ".") + " ";
+  if (year) out += `(${year}). `;
+  if (title) out += String(title).replace(/\.?$/, ".") + " ";
+  if (src) out += [src, vol, pages].filter(Boolean).join(", ") + ". ";
+  if (link) out += link;
+  out = out.trim();
+  if (out) return out;
+  const vals = Object.values(r).filter((v) => typeof v === "string" || typeof v === "number");
+  return vals.join(". ").trim();
+}
+
 module.exports = {
+  flattenIntroConclusion, ensureMainChapters, formatReference,
   syncHeadingNumbers,
   planDrawingCount, allocateDrawings, ensureDrawings, ensureCitations, qualityPass,
   uzCyrToLat, cleanText, checkFormula, structuralDiagram, chartFromTable,

@@ -78,7 +78,7 @@ test("reja sahifasida faqat asosiy bandlar bo'ladi, ichki bo'limlar yo'q", async
   assert.ok(start >= 0, "REJA sarlavhasi bor");
   const reja = texts.slice(start + 1, start + 7);
   assert.deepStrictEqual(reja, [
-    "1. Kirish", "2. Nazariy asoslar", "3. Amaliy qism", "4. Xulosa", "5. Foydalanilgan adabiyotlar", reja[5],
+    "Kirish", "1. Nazariy asoslar", "2. Amaliy qism", "Xulosa", "Foydalanilgan adabiyotlar ro&apos;yxati", reja[5],
   ]);
   assert.ok(!/^\d+\.\d+\./.test(reja[5] || ""), "reja ichida 2.1. kabi band yo'q");
   // matndagi kichik sarlavhalar o'z joyida qoladi
@@ -168,7 +168,7 @@ test("tekshiruv: takror paragraf, bo'sh bo'lim, markdown, kirillcha va buzuq for
   assert.ok(r.formulaFixed + r.formulaDropped === 1);
 });
 
-test("kichik bo'lim raqamlari reja bilan bir xil bo'ladi (Kirish = 1)", () => {
+test("kichik bo'lim raqamlari reja bilan bir xil bo'ladi (faqat rejalar raqamlanadi)", () => {
   const chapters = [
     { id: "intro", content: [] },
     { id: "ch1", content: [{ type: "heading", level: 2, text: "1.1. Birinchi" }, { type: "heading", level: 2, text: "Ikkinchi" }] },
@@ -176,8 +176,8 @@ test("kichik bo'lim raqamlari reja bilan bir xil bo'ladi (Kirish = 1)", () => {
     { id: "conclusion", content: [] },
   ];
   syncHeadingNumbers(chapters);
-  assert.deepStrictEqual(chapters[1].content.map((h) => h.text), ["2.1. Birinchi", "2.2. Ikkinchi"]);
-  assert.strictEqual(chapters[2].content[0].text, "3.1. Uchinchi");
+  assert.deepStrictEqual(chapters[1].content.map((h) => h.text), ["1.1. Birinchi", "1.2. Ikkinchi"]);
+  assert.strictEqual(chapters[2].content[0].text, "2.1. Uchinchi");
 });
 
 test("rasm nomidagi ortiqcha '3-rasm.' prefiksi olib tashlanadi", () => {
@@ -231,14 +231,17 @@ test("to'liq oqim: qisqa chiqsa faqat BITTA qo'shimcha so'rov, chizma va havolal
     meta: { title: "Boshqa nom" },
     chapters: [
       { id: "intro", title: "Kirish", word_target: 200 },
-      { id: "ch1", title: "Nazariya", word_target: 600, chart_count: 1, chart_type: "bar", sections: [{ title: "Asoslar" }] },
+      { id: "ch1", title: "Nazariya", word_target: 600, chart_count: 1, chart_type: "bar",
+        sections: [{ title: "Asoslar" }, { title: "Usullar" }, { title: "Amaliy natijalar" }] },
       { id: "conclusion", title: "Xulosa", word_target: 200 },
     ],
-    references: ["1. Muallif A. (2020). Kitob.", "[2] Muallif B. (2021). Maqola."],
+    references: ["1. Muallif A. (2020). Kitob.", { authors: ["Muallif B."], year: 2021, title: "Maqola", journal: "Jurnal" }],
   };
   const chapters = {
-    intro: [{ type: "paragraph", text: words(120) }],
-    ch1: [
+    intro: [{ type: "heading", level: 2, text: "1.1. Maqsad va vazifalar" }, { type: "paragraph", text: words(120) }],
+    ch1_2: [{ type: "heading", level: 2, text: "Usullar tavsifi" }, { type: "paragraph", text: words(130) }],
+    ch1_3: [{ type: "paragraph", text: words(130) }],
+    ch1_1: [
       { type: "heading", level: 2, text: "1.1. Asoslar" },
       { type: "paragraph", text: words(130) },
       { type: "diagram", layout: "chain", title: "Jarayon", nodes: [{ text: "Kirish" }, { text: "Ishlov" }, { text: "Natija" }] },
@@ -247,7 +250,7 @@ test("to'liq oqim: qisqa chiqsa faqat BITTA qo'shimcha so'rov, chizma va havolal
       { type: "chart", chartType: "bar", title: "Grafik", labels: ["A", "B"], values: [1, 2] },
       { type: "paragraph", text: words(125) },
     ],
-    conclusion: [{ type: "paragraph", text: words(110) }],
+    conclusion: [{ type: "heading", level: 2, text: "Asosiy natijalar" }, { type: "paragraph", text: words(110) }],
   };
   const calls = [];
   const realFetch = global.fetch;
@@ -258,7 +261,7 @@ test("to'liq oqim: qisqa chiqsa faqat BITTA qo'shimcha so'rov, chizma va havolal
     if (body.system === outlineSystemPrompt()) { calls.push("outline"); reply = outline; }
     else if (/"additions"/.test(user)) {
       calls.push("expand");
-      reply = { additions: [{ chapter_id: "ch1", section: "Asoslar", paragraphs: [words(130), words(128)] }] };
+      reply = { additions: [{ chapter_id: "ch1_1", section: "Asoslar", paragraphs: [words(130), words(128)] }] };
     } else {
       const id = (user.match(/"chapter_id":\s*"([^"]+)"/) || [])[1];
       calls.push("ch:" + id);
@@ -289,6 +292,111 @@ test("to'liq oqim: qisqa chiqsa faqat BITTA qo'shimcha so'rov, chizma va havolal
     assert.strictEqual((text.match(/\d-rasm\./g) || []).length, 3, "10 betga 3 ta chizma");
     assert.match(text, /\[1\]|\[2\]/, "matnda havola bor");
     assert.match(text, /Ali Valiyev/);
+    // Reja: Kirish, 1-3 rejalar, Xulosa, adabiyotlar — faqat rejalar raqamlangan
+    const texts = [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]);
+    const i0 = texts.indexOf("REJA");
+    assert.deepStrictEqual(texts.slice(i0 + 1, i0 + 7), [
+      "Kirish", "1. Nazariya", "2. Usullar", "3. Amaliy natijalar", "Xulosa", "Foydalanilgan adabiyotlar ro&apos;yxati",
+    ]);
+    // Kirish va Xulosada ichki sarlavha yo'q; rejalar ichida 1.1., 2.1. ...
+    assert.ok(!texts.includes("1.1. Maqsad va vazifalar") && !texts.includes("Maqsad va vazifalar"));
+    assert.ok(!texts.includes("Asosiy natijalar"));
+    assert.ok(texts.includes("1.1. Asoslar") && texts.includes("2.1. Usullar tavsifi"));
+    assert.ok(!/object Object/.test(text), "adabiyot obyekt bo'lsa ham matn bo'ladi");
+    assert.match(text, /Muallif B\. \(2021\)\. Maqola\. Jurnal\./);
+  } finally {
+    global.fetch = realFetch;
+  }
+});
+
+// ── Reja tuzilmasi ─────────────────────────────────────────
+test("rejalar kamida 3 ta: bitta rejaning kichik bo'limlari alohida rejalarga bo'linadi", () => {
+  const { ensureMainChapters } = require("../src/mustaqil/finalize");
+  const o = { chapters: [
+    { id: "intro", title: "Kirish" },
+    { id: "ch1", title: "Populyatsiya", word_target: 1500, formula_count: 2,
+      sections: [{ title: "A" }, { title: "B" }, { title: "C" }, { title: "D" }, { title: "E" }] },
+    { id: "conclusion", title: "Xulosa" },
+  ] };
+  assert.strictEqual(ensureMainChapters(o, 3), 3);
+  const mains = o.chapters.filter((c) => c.id !== "intro" && c.id !== "conclusion");
+  assert.deepStrictEqual(mains.map((c) => c.title), ["Populyatsiya", "C", "E"]);
+  assert.deepStrictEqual(mains.map((c) => c.sections.map((x) => x.title)), [["A", "B"], ["D"], []]);
+  assert.strictEqual(mains[0].formula_count, 2);
+  assert.strictEqual(mains[1].formula_count, 0, "formula rejasi faqat birinchi qismda qoladi");
+  assert.strictEqual(o.chapters[0].id, "intro");
+  assert.strictEqual(o.chapters.at(-1).id, "conclusion");
+  // bo'linadigan kichik bo'lim bo'lmasa — o'zgarmaydi
+  const o2 = { chapters: [{ id: "intro" }, { id: "ch1", title: "X", sections: [{ title: "A" }] }, { id: "conclusion" }] };
+  assert.strictEqual(ensureMainChapters(o2, 3), 1);
+});
+
+test("Kirish va Xulosadagi ichki sarlavhalar olib tashlanadi, matn qoladi", () => {
+  const { flattenIntroConclusion } = require("../src/mustaqil/finalize");
+  const chapters = [
+    { id: "intro", content: [{ type: "heading", level: 2, text: "1.1. Maqsad" }, { type: "paragraph", text: "Matn" }] },
+    { id: "ch1", content: [{ type: "heading", level: 2, text: "1.1. Asos" }] },
+    { id: "conclusion", content: [{ type: "heading", level: 2, text: "Natijalar" }, { type: "paragraph", text: "Yakun" }] },
+  ];
+  assert.strictEqual(flattenIntroConclusion(chapters), 2);
+  assert.deepStrictEqual(chapters[0].content, [{ type: "paragraph", text: "Matn" }]);
+  assert.deepStrictEqual(chapters[2].content, [{ type: "paragraph", text: "Yakun" }]);
+  assert.strictEqual(chapters[1].content.length, 1, "asosiy rejaga tegilmaydi");
+});
+
+test("obyekt ko'rinishidagi adabiyot matnga aylanadi ([object Object] emas)", () => {
+  const { formatReference } = require("../src/mustaqil/finalize");
+  assert.strictEqual(
+    formatReference({ authors: ["Smith, J.", "Doe, A."], year: 2020, title: "Rabbit populations", journal: "Ecology", volume: 12, issue: 3, pages: "1-10", doi: "10.1/x" }),
+    "Smith, J., Doe, A. (2020). Rabbit populations. Ecology, 12(3), 1-10. https://doi.org/10.1/x");
+  assert.strictEqual(formatReference({ text: "Ali V. (2019). Kitob." }), "Ali V. (2019). Kitob.");
+  assert.strictEqual(formatReference("  Oddiy  "), "Oddiy");
+});
+
+test("jadval/rasm nomidagi 'N-jadval.' takrori va 'BOB:' olib tashlanadi", () => {
+  assert.strictEqual(cleanCaption("1-jadval. N-jadval. Quyonlar soni"), "Quyonlar soni");
+  assert.strictEqual(cleanCaption("Rasm nomi bu"), "Rasm nomi bu");
+  assert.strictEqual(cleanCaption("Рисунок 3 — График"), "График");
+});
+
+test("rejalar soni kam va bo'lib bo'lmasa reja bir marta qayta so'raladi", async () => {
+  const { generateMustaqilIsh } = require("../src/mustaqil/generate");
+  const { outlineSystemPrompt } = require("../src/mustaqil/prompt");
+  const bad = { meta: {}, chapters: [
+    { id: "intro", title: "Kirish", word_target: 200 },
+    { id: "ch1", title: "Yagona", word_target: 600, sections: [{ title: "A" }] },
+    { id: "conclusion", title: "Xulosa", word_target: 200 },
+  ], references: ["Kitob"] };
+  const good = { meta: {}, chapters: [
+    { id: "intro", title: "Kirish", word_target: 200 },
+    { id: "ch1", title: "Birinchi reja", word_target: 300 },
+    { id: "ch2", title: "Ikkinchi reja", word_target: 300 },
+    { id: "ch3", title: "Uchinchi reja", word_target: 300 },
+    { id: "conclusion", title: "Xulosa", word_target: 200 },
+  ], references: ["Kitob"] };
+  let outlines = 0;
+  const realFetch = global.fetch;
+  global.fetch = async (url, opt) => {
+    const body = JSON.parse(opt.body);
+    const user = body.messages[0].content;
+    let reply;
+    if (body.system === outlineSystemPrompt()) reply = outlines++ === 0 ? bad : good;
+    else if (/"additions"/.test(user)) reply = { additions: [] };
+    else {
+      const id = (user.match(/"chapter_id":\s*"([^"]+)"/) || [])[1];
+      reply = { chapter_id: id, content: [{ type: "paragraph", text: words(200) }] };
+    }
+    const text = JSON.stringify(reply);
+    return { ok: true, json: async () => ({ content: [{ type: "text", text }] }), text: async () => text };
+  };
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mi-")), "ish.docx");
+  try {
+    await generateMustaqilIsh({ topic: "T", pages: 8, language: "o'zbek",
+      llm: { provider: "anthropic", anthropicKey: "stub" }, outFile: out });
+    assert.strictEqual(outlines, 2, "reja ko'pi bilan bir marta qayta so'raladi");
+    const JSZip = require("jszip");
+    const xml = await (await JSZip.loadAsync(fs.readFileSync(out))).file("word/document.xml").async("string");
+    assert.match(xml, /3\. Uchinchi reja/);
   } finally {
     global.fetch = realFetch;
   }

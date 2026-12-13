@@ -13,6 +13,7 @@ const {
 } = require("docx");
 const { labelsFor } = require("./labels");
 const { latexToMath } = require("./omml");
+const { formatReference } = require("./finalize");
 
 const mm = (n) => Math.round(n * 56.692);
 
@@ -105,7 +106,8 @@ function latexToUnicode(s) {
 // AI izohidagi eski raqamni olib tashlash: "3-rasm. X" → "X" (raqamni builder qo'yadi)
 function cleanCaption(text) {
   return String(text || "")
-    .replace(/^\s*(?:\d+\s*[-–]?\s*(?:rasm|jadval|chizma|grafik)|(?:rasm|jadval|рисунок|таблица|figure|table|fig\.)\s*\d+)\s*[.:–-]?\s*/i, "")
+    // AI ba'zan "N-jadval." yoki "1-jadval. N-jadval." deb yozadi — hammasi olib tashlanadi
+    .replace(/^(?:\s*(?:(?:\d+|[Nn№#])\s*[-–]?\s*(?:rasm|jadval|chizma|grafik)|(?:rasm|jadval|рисунок|таблица|figure|table|fig\.)\s*(?:\d+|[Nn№#](?!\p{L})))\s*[.:–—-]?\s*)+/iu, "")
     .trim();
 }
 
@@ -114,8 +116,11 @@ function stripNumber(t) {
   return String(t || "").replace(/^\s*\d+(\.\d+)*\.?\s+/, "").trim();
 }
 
+// "1-bob.", "BOB:", "I BOB", "2-БОБ", "Глава 1.", "Chapter 1:" kabi prefikslarni olib tashlash
 function stripBob(title) {
-  return String(title || "").replace(/^\d+[\s-]*bob[\s.]*[-.\s]*/i, "").trim();
+  return String(title || "")
+    .replace(/^\s*(?:[\dIVXivx]+[\s.-]*)?(?:bob|боб|глава|chapter)(?!\p{L})(?:\s*[\dIVXivx]+(?!\p{L}))?\s*[.:–-]*\s*/iu, "")
+    .trim();
 }
 
 // ─── paragraph helpers ─────────────────────────────────────
@@ -355,6 +360,14 @@ function buildCoverPage(meta, L = labelsFor(meta && meta.language)) {
   ];
 }
 
+// Rejadagi adabiyotlar bandi: "FOYDALANILGAN ADABIYOTLAR RO'YXATI" → "Foydalanilgan adabiyotlar ro'yxati"
+function refsTitle(L) {
+  const t = String((L && L.references) || "Foydalanilgan adabiyotlar");
+  if (t !== t.toUpperCase()) return t;
+  const low = t.toLowerCase();
+  return low.charAt(0).toUpperCase() + low.slice(1);
+}
+
 // ─── REJA SAHIFASI ──────────────────────────────────────────
 // 2-sahifa: "Mavzu: ..." + "REJA" + raqamlangan bo'limlar ro'yxati
 function buildReja(chapters, meta, L = labelsFor(meta && meta.language)) {
@@ -370,33 +383,27 @@ function buildReja(chapters, meta, L = labelsFor(meta && meta.language)) {
     alignment: AlignmentType.CENTER, spacing: { line: 280, after: mm(4) }, indent: undefined,
   }));
 
-  // Bo'limlar ro'yxatini shakllantirish
-  // Tartib: 1. Kirish → asosiy boblar → 3. Xulosa → 4. Adabiyotlar
+  // Bo'limlar ro'yxati: Kirish (raqamsiz) → 1., 2., 3. ... (faqat rejalar raqamlanadi)
+  // → Xulosa (raqamsiz) → Foydalanilgan adabiyotlar (raqamsiz)
   const list = [];
-  let mainNum = 1;
+  let mainNum = 0;
   chapters.forEach((ch) => {
     const title = stripBob(ch.title || "");
-    if (ch.id === "intro") {
-      list.push({ num: String(mainNum++), text: title || L.intro, level: 1 });
-    } else if (ch.id === "conclusion") {
-      list.push({ num: String(mainNum++), text: title || L.conclusion, level: 1 });
-    } else {
-      // asosiy bo'lim — rejada faqat asosiy bandlar, ichki bo'limlarsiz
-      list.push({ num: String(mainNum), text: title, level: 1 });
-      mainNum++;
-    }
+    if (ch.id === "intro") list.push({ num: "", text: title || L.intro, level: 1 });
+    else if (ch.id === "conclusion") list.push({ num: "", text: title || L.conclusion, level: 1 });
+    else list.push({ num: String(++mainNum), text: title, level: 1 });
   });
-  // Adabiyotlar
-  list.push({ num: String(mainNum), text: "Foydalanilgan adabiyotlar", level: 1 });
+  list.push({ num: "", text: refsTitle(L), level: 1 });
 
   list.forEach((item) => {
     nodes.push(new Paragraph({
       children: [new TextRun({
-        text: `${item.num}. ${item.text}`,
+        text: item.num ? `${item.num}. ${item.text}` : item.text,
         font: FONT, size: FONT_SIZE, color: BLACK,
         bold: item.level === 1,
       })],
-      spacing: { line: 300 },
+      // Rejada qatorlar orasi kengroq: 1,5 interval + har banddan keyin 6 mm
+      spacing: { line: 360, after: mm(6) },
       indent: item.level === 2 ? { left: mm(10) } : undefined,
     }));
   });
@@ -413,9 +420,11 @@ function buildChapterContent(chapter, pngCache, isFirst, L = labelsFor()) {
   if (!isFirst) nodes.push(pageBreakPara());
 
   // Sarlavha
-  const title = stripBob(chapter.title || "");
-  if (chapter.level === 1) nodes.push(heading1(title));
-  else nodes.push(heading2(title));
+  const bare = stripBob(chapter.title || "");
+  // Asosiy rejalar matnda ham raqamli: "1. NOMI"; Kirish/Xulosa raqamsiz
+  const title = chapter._mainNo ? `${chapter._mainNo}. ${stripNumber(bare)}` : bare;
+  // Kirish, rejalar va Xulosa — hammasi 1-darajali sarlavha
+  nodes.push(heading1(title));
 
   (chapter.content || []).forEach((item) => {
     if (!item || !item.type) return;
@@ -488,7 +497,7 @@ function buildReferences(refs = [], L = labelsFor()) {
     nodes.push(new Paragraph({
       children: [
         new TextRun({ text: `${i + 1}. `, font: FONT, size: FONT_SIZE, bold: true, color: BLACK }),
-        new TextRun({ text: cleanInlineLatex(String(ref).replace(/^\s*\[?\d+[\].)]\s*/, "")), font: FONT, size: FONT_SIZE, color: BLACK }),
+        new TextRun({ text: cleanInlineLatex(formatReference(ref).replace(/^\s*\[?\d+[\].)]\s*/, "")), font: FONT, size: FONT_SIZE, color: BLACK }),
       ],
       alignment: AlignmentType.JUSTIFIED,
       spacing: { ...LINE_SPACING, before: mm(1) },
@@ -510,7 +519,9 @@ async function buildDocument(fullSpec, pngCache) {
   const rejaNodes  = buildReja(chapters, meta, L);
 
   const contentNodes = [];
+  let mainNo = 0;
   chapters.forEach((ch, i) => {
+    if (ch.id !== "intro" && ch.id !== "conclusion") ch._mainNo = ++mainNo;
     // Birinchi bo'lim REJA'dan keyin keladi — pageBreak allaqachon REJA oxirida bor
     const chNodes = buildChapterContent(ch, pngCache, i === 0, L);
     contentNodes.push(...chNodes);
@@ -561,4 +572,4 @@ async function buildDocument(fullSpec, pngCache) {
   return Packer.toBuffer(doc);
 }
 
-module.exports = { buildDocument, buildCoverPage, buildReja, buildReferences, formulaBlock, cleanCaption };
+module.exports = { buildDocument, buildCoverPage, buildReja, buildReferences, formulaBlock, cleanCaption, stripBob };
