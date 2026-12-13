@@ -1,6 +1,9 @@
 // src/webapp/api.js
 // Mini App uchun JSON API. Har so'rov "Authorization: tma <initData>" bilan keladi.
 // Bot bilan bir jarayonda ishlaydi (SQLite bitta yozuvchi), mantiq src/services/ da.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const express = require("express");
 const { validateInitData } = require("./auth");
 const db = require("../db");
@@ -8,6 +11,8 @@ const access = require("../services/access");
 const orders = require("../services/orders");
 const info = require("../services/info");
 const profileSvc = require("../services/profile");
+const checkout = require("../services/checkout");
+const liveProgress = require("../services/live-progress");
 
 // Oddiy cheklov: har foydalanuvchiga daqiqasiga N ta so'rov
 function rateLimiter({ perMinute = 60, now = () => Date.now() } = {}) {
@@ -22,13 +27,34 @@ function rateLimiter({ perMinute = 60, now = () => Date.now() } = {}) {
   };
 }
 
-// deps: { botToken, api (bot.api), botUsername(): string, maxAgeSec?, perMinute? }
+// Xato javobi: CheckoutError → { error, ...qo'shimcha }
+function sendError(res, e, where) {
+  if (e instanceof checkout.CheckoutError) return res.status(e.status).json({ error: e.code, ...e.extra });
+  console.error("[api] " + where + ":", e && e.message);
+  return res.status(500).json({ error: "server_error" });
+}
+
+// Buyurtma ko'rinishi + tayyorlanayotgan bo'lsa jarayon foizi
+function orderView(o) {
+  const v = orders.publicView(o);
+  if (o && (o.status === "generating" || o.status === "paid")) v.progress = liveProgress.get(o.id);
+  if (o && o.status === "awaiting_payment" && o.payment_method === "manual") v.card = checkout.cardInfo();
+  return v;
+}
+
+// deps: { botToken, api (bot.api), botUsername(): string, maxAgeSec?, perMinute?, checkoutDeps? }
 function createApiRouter(deps) {
   const router = express.Router();
   const allow = rateLimiter({ perMinute: deps.perMinute || 60 });
   const sendLimit = rateLimiter({ perMinute: 5 });
+  const createLimit = rateLimiter({ perMinute: 6 });
+  const uploadLimit = rateLimiter({ perMinute: 6 });
+  const botUsername = () => { try { return deps.botUsername ? deps.botUsername() : ""; } catch (_) { return ""; } };
+  const coDeps = () => ({ ...(deps.checkoutDeps || {}), botUsername: botUsername() });
 
-  router.use(express.json({ limit: "100kb" }));
+  // Buyurtma tanasida yuklangan matn bo'lishi mumkin: shu yo'lga kattaroq chegara
+  const jsonSmall = express.json({ limit: "100kb" });
+  const jsonOrder = express.json({ limit: "1mb" });
 
   // Kirish: imzo tekshiruvi
   router.use((req, res, next) => {
@@ -44,6 +70,9 @@ function createApiRouter(deps) {
     if (!allow(req.tgUser.id)) return res.status(429).json({ error: "too_many_requests" });
     next();
   });
+
+  // Tana imzo tekshiruvidan keyin o'qiladi
+  router.use((req, res, next) => (req.method === "POST" && (req.path === "/orders" || req.path === "/orders/quote") ? jsonOrder : jsonSmall)(req, res, next));
 
   router.get("/me", (req, res) => {
     const u = req.tgUser;
@@ -82,7 +111,7 @@ function createApiRouter(deps) {
   router.get("/orders", (req, res) => {
     const page = parseInt(req.query.page, 10) || 0;
     const r = orders.listForUser(req.tgUser.id, page, 10);
-    res.json({ ...r, items: r.items.map(orders.publicView) });
+    res.json({ ...r, items: r.items.map(orderView) });
   });
 
   function loadOrder(req, res) {
@@ -97,7 +126,7 @@ function createApiRouter(deps) {
 
   router.get("/orders/:id", (req, res) => {
     const o = loadOrder(req, res);
-    if (o) res.json({ order: orders.publicView(o) });
+    if (o) res.json({ order: orderView(o) });
   });
 
   // Tayyor faylni so'rovchining o'z chatiga yuborish
@@ -114,6 +143,75 @@ function createApiRouter(deps) {
       res.status(502).json({ error: "send_failed" });
     }
   });
+
+  // ── Buyurtma berish ──
+  router.get("/order-options", (req, res) => {
+    try { res.json(checkout.options(req.tgUser.id, deps.checkoutDeps || {})); }
+    catch (e) { sendError(res, e, "options"); }
+  });
+
+  // Narxni oldindan hisoblash (va xatolarni ko'rsatish)
+  router.post("/orders/quote", (req, res) => {
+    const id = req.tgUser.id;
+    const v = checkout.validateDraft(req.body && req.body.draft, { isAdmin: access.isAdmin(id) });
+    const amount = v.clean.workType && (v.clean.slides || v.clean.pages) ? checkout.priceFor(id, v.clean) : null;
+    res.json({ ok: v.ok, errors: v.errors, amount });
+  });
+
+  router.post("/orders", async (req, res) => {
+    const u = req.tgUser;
+    if (!createLimit(u.id)) return res.status(429).json({ error: "too_many_requests" });
+    db.upsertUser(u.id, u.username, u.first_name);
+    try {
+      const r = await checkout.createOrder(u.id, req.body && req.body.draft, req.body && req.body.method, coDeps());
+      res.status(201).json({ ...r, order: orderView(db.getOrder(r.orderId)) });
+    } catch (e) { sendError(res, e, "create"); }
+  });
+
+  // To'lanmagan inPAY buyurtmasi uchun yangi havola
+  router.post("/orders/:id/pay", async (req, res) => {
+    if (!createLimit(req.tgUser.id)) return res.status(429).json({ error: "too_many_requests" });
+    try { res.json(await checkout.repay(req.tgUser.id, req.params.id, coDeps())); }
+    catch (e) { sendError(res, e, "repay"); }
+  });
+
+  router.post("/orders/:id/cancel", (req, res) => {
+    try { res.json(checkout.cancel(req.tgUser.id, req.params.id)); }
+    catch (e) { sendError(res, e, "cancel"); }
+  });
+
+  // Karta orqali to'lov cheki (rasm yoki PDF, xom tana)
+  router.post("/orders/:id/receipt",
+    express.raw({ type: ["image/*", "application/pdf"], limit: "10mb" }),
+    async (req, res) => {
+      if (!uploadLimit(req.tgUser.id)) return res.status(429).json({ error: "too_many_requests" });
+      if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: "bad_file" });
+      try { res.json(await checkout.submitReceipt(deps.api, req.tgUser, req.params.id, req.body, req.get("content-type"))); }
+      catch (e) { sendError(res, e, "receipt"); }
+    });
+
+  // Kontent fayli (.docx/.txt/.pdf) → matn
+  router.post("/content",
+    express.raw({ type: () => true, limit: "15mb" }),
+    async (req, res) => {
+      if (!uploadLimit(req.tgUser.id)) return res.status(429).json({ error: "too_many_requests" });
+      const name = decodeURIComponent(req.get("x-file-name") || "fayl");
+      const ext = path.extname(name).toLowerCase();
+      if (![".txt", ".md", ".docx", ".pdf"].includes(ext)) return res.status(415).json({ error: "bad_file" });
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: "empty_file" });
+      const extract = deps.extractText || require("../content/extract").extractText;
+      const tmp = path.join(os.tmpdir(), "sp_" + req.tgUser.id + "_" + Date.now() + ext);
+      try {
+        fs.writeFileSync(tmp, req.body);
+        const raw = await extract(tmp, name);
+        const text = checkout.validateDraft({ contentText: raw }).clean.contentText;
+        if (text.length < 20) return res.status(422).json({ error: "no_text" });
+        res.json({ text, length: text.length });
+      } catch (e) {
+        console.error("[api] content:", e.message);
+        res.status(422).json({ error: "read_failed" });
+      } finally { fs.unlink(tmp, () => {}); }
+    });
 
   router.use((_req, res) => res.status(404).json({ error: "not_found" }));
   return router;
