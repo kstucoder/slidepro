@@ -1,50 +1,93 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "../api.js";
 import { fmt } from "../format.js";
 import { haptic } from "../tg.js";
+import { Icon } from "../icons.jsx";
+import { Bar, OrderRow, SectionHead } from "../ui.jsx";
 
-export default function Home({ me, go, newOrder }) {
+const ACTIVE = ["paid", "generating", "awaiting_approval"];
+
+export default function Home({ me, go, open, newOrder }) {
   const p = me.prices;
   const cur = p.currency;
   const name = me.user.firstName || "do'st";
-  const missing = me.profileFields.filter((f) => !me.profile[f.key]).length;
+  const initials = (me.user.firstName || "S").slice(0, 1).toUpperCase() + (me.user.lastName || "").slice(0, 1).toUpperCase();
+  const [orders, setOrders] = useState(null);
+
+  // So'nggi buyurtmalar; tayyorlanayotgan ish bo'lsa foizi o'zi yangilanadi
+  useEffect(() => {
+    let stop = false;
+    const load = () => api.orders(0).then((r) => { if (!stop) setOrders(r.items); }).catch(() => {});
+    load();
+    const t = setInterval(load, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
 
   const start = (workType) => { haptic(); newOrder(workType); };
+  const active = orders && orders.find((o) => ACTIVE.includes(o.status));
+  const recent = orders ? orders.filter((o) => o !== active).slice(0, 3) : [];
 
   return (
     <div className="screen">
-      <header className="hello">
-        <h1>Assalomu alaykum, {name}! 👋</h1>
-        <p className="hint">Taqdimot (.pptx) va mustaqil ish (.docx) tayyorlab beraman.</p>
-        {me.isFree && <div className="badge free">🎁 Sizda bepul foydalanish huquqi bor</div>}
+      <header className="top-row">
+        <div>
+          <p className="eyebrow">Assalomu alaykum, {name}</p>
+          <h1 className="title">SlidePro</h1>
+        </div>
+        <button className="avatar tap" onClick={() => go("profile")} aria-label="Profil">{initials}</button>
       </header>
 
-      <div className="cards">
-        <button className="service" onClick={() => start("taqdimot")}>
-          <span className="service-icon">🎨</span>
-          <span className="service-title">Taqdimot</span>
-          <span className="service-sub">{me.limits.minSlides}–{me.limits.maxSlides} slayd</span>
-          <span className="service-price">{me.isFree ? "Bepul" : fmt(p.perSlide) + " " + cur + " / slayd"}</span>
-        </button>
-        <button className="service" onClick={() => start("mustaqil")}>
-          <span className="service-icon">📝</span>
-          <span className="service-title">Mustaqil ish</span>
-          <span className="service-sub">{me.limits.minPages}–{me.limits.maxPages} sahifa, GOST</span>
-          <span className="service-price">{me.isFree ? "Bepul" : fmt(p.perPage) + " " + cur + " / sahifa"}</span>
-        </button>
-      </div>
-      <p className="note">Kartani bosing: mavzu, hajm, til va to'lov shu yerning o'zida. Tayyor fayl bot chatiga keladi.</p>
+      {me.isFree && <span className="free-badge"><Icon name="gift" size={16} />Sizda bepul foydalanish huquqi bor</span>}
 
-      {missing > 0 && (
-        <button className="banner" onClick={() => go("profile")}>
-          <span>👤</span>
-          <span>Titul ma'lumotlari to'liq emas ({missing} ta maydon). Bir marta to'ldirsangiz, har buyurtmada o'zi qo'yiladi.</span>
-        </button>
+      <section className="section">
+        <SectionHead title="Yangi buyurtma" />
+        <div className="services">
+          <button className="service tap" onClick={() => start("taqdimot")}>
+            <span className="ic blue"><Icon name="slides" /></span>
+            <span className="service-title">Taqdimot</span>
+            <span className="service-sub">PowerPoint, {me.limits.minSlides}–{me.limits.maxSlides} slayd</span>
+            <span className="service-price c-blue">{me.isFree ? "Bepul" : fmt(p.perSlide) + " " + cur + " / slayd"}</span>
+          </button>
+          <button className="service tap" onClick={() => start("mustaqil")}>
+            <span className="ic green"><Icon name="doc" /></span>
+            <span className="service-title">Mustaqil ish</span>
+            <span className="service-sub">Word, GOST, {me.limits.minPages}–{me.limits.maxPages} sahifa</span>
+            <span className="service-price c-green">{me.isFree ? "Bepul" : fmt(p.perPage) + " " + cur + " / sahifa"}</span>
+          </button>
+        </div>
+      </section>
+
+      {active && (
+        <section className="section">
+          <SectionHead title={active.status === "awaiting_approval" ? "Chek tekshirilmoqda" : "Hozir tayyorlanmoqda"} />
+          <button className="card stack tap" style={{ textAlign: "left" }} onClick={() => open(active.id)}>
+            <div className="live-top">
+              <span className="order-meta">{active.workType === "mustaqil" ? "Mustaqil ish" : "Taqdimot"} · #{active.id}</span>
+              {active.progress && <span className="live-pct">{active.progress.percent}%</span>}
+            </div>
+            <span className="live-topic">{active.topic}</span>
+            {active.progress ? <Bar pct={active.progress.percent} /> : <Bar pct={6} />}
+            <span className="live-phase">{active.progress && active.progress.phase ? active.progress.phase
+              : active.status === "awaiting_approval" ? "Administrator to'lovni tekshiryapti" : "Ish boshlanmoqda"}</span>
+          </button>
+        </section>
       )}
 
-      <div className="list">
-        <button className="row" onClick={() => go("orders")}><span>📂 Buyurtmalarim</span><span className="chev">›</span></button>
-        <button className="row" onClick={() => go("more")}><span>💰 Narxlar va yordam</span><span className="chev">›</span></button>
-      </div>
+      {recent.length > 0 && (
+        <section className="section">
+          <SectionHead title="So'nggi buyurtmalar" action={<button className="link" onClick={() => go("orders")}>Hammasi</button>} />
+          <div className="card list">
+            {recent.map((o) => <div className="list-row" key={o.id}><OrderRow o={o} onOpen={open} /></div>)}
+          </div>
+        </section>
+      )}
+
+      {orders && orders.length === 0 && (
+        <div className="card notice">
+          <span className="ic purple" style={{ width: 40, height: 40, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name="sparkle" /></span>
+          <span className="notice-text"><b>Birinchi buyurtmangizni bering</b>Mavzuni yozing, qolganini o'zim tayyorlayman. Tayyor fayl bot chatiga keladi.</span>
+        </div>
+      )}
     </div>
   );
 }

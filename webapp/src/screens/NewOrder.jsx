@@ -2,103 +2,66 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import { fmt } from "../format.js";
 import { haptic, notify, openLink, setBackButton, showAlert } from "../tg.js";
+import { Icon } from "../icons.jsx";
+import { Loading, SectionHead } from "../ui.jsx";
 
-const PRESETS = { taqdimot: [8, 10, 12, 14], mustaqil: [10, 15, 20, 25, 30, 40] };
+const PRESETS = { taqdimot: [8, 10, 12, 15], mustaqil: [10, 15, 20, 25, 30] };
+const DEFAULT_COUNT = { taqdimot: 10, mustaqil: 15 };
 const WORK = {
-  taqdimot: { icon: "🎨", name: "Taqdimot", unit: "slayd", file: "PowerPoint (.pptx)" },
-  mustaqil: { icon: "📝", name: "Mustaqil ish", unit: "sahifa", file: "Word (.docx)" },
+  taqdimot: { name: "Taqdimot", unit: "slayd", units: "Slaydlar soni" },
+  mustaqil: { name: "Mustaqil ish", unit: "sahifa", units: "Sahifalar soni" },
 };
+const EXAMPLES = {
+  university: "Masalan: Qarshi davlat texnika universiteti",
+  faculty: "Masalan: Energetika fakulteti",
+  department: "Masalan: Avtomatika kafedrasi",
+  teacher: "Masalan: Karimov A.B.",
+  city: "Masalan: Qarshi",
+};
+const SOURCES = [
+  { key: "ai", title: "AI o'zi yozadi", sub: "Mavzu bo'yicha matnni o'zim tayyorlayman", icon: "sparkle" },
+  { key: "text", title: "O'z matnim bor", sub: "Asosiy fikrlar yoki tayyor matn", icon: "pen" },
+  { key: "file", title: "Fayl yuklash", sub: "Word, PDF yoki TXT", icon: "paperclip" },
+];
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const isSkip = (v) => /^[-–—]+$/.test(String(v || "").trim());
 
-// Buyurtma berish: bot savollari bilan bir xil tartibda, bitta ekranda qadamma-qadam
-export default function NewOrder({ me, workType, onClose, onCreated }) {
-  const w = WORK[workType];
+// Buyurtma berish: hamma ma'lumot bitta sahifada. Majburiylari to'ldirilsa yetarli,
+// ixtiyoriylari (titul, matn manbasi) bo'sh qolishi mumkin.
+export default function NewOrder({ me, workType: initialType, onClose, onCreated }) {
   const [opts, setOpts] = useState(null);
   const [loadErr, setLoadErr] = useState(false);
-  const [step, setStep] = useState(0);
-  const [d, setD] = useState({ workType, topic: "", count: null, language: "uz", studentName: "", studentGroup: "", contentText: "" });
-  const [contentMode, setContentMode] = useState("ai");
-  const [profileVals, setProfileVals] = useState({});
-  const [errors, setErrors] = useState({});
-  const [amount, setAmount] = useState(null);
+  const [workType, setWorkType] = useState(initialType === "mustaqil" ? "mustaqil" : "taqdimot");
+  const [d, setD] = useState({ topic: "", count: DEFAULT_COUNT[initialType] || 10, language: "uz", studentName: "", studentGroup: "", contentText: "" });
+  const [customCount, setCustomCount] = useState(false);
+  const [source, setSource] = useState("ai");
+  const [prof, setProf] = useState({});
   const [method, setMethod] = useState(null);
+  const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
   const fileRef = useRef(null);
+  const w = WORK[workType];
+
+  useEffect(() => setBackButton(onClose), [onClose]);
 
   useEffect(() => {
     api.orderOptions().then((o) => {
       setOpts(o);
       setD((x) => ({ ...x, studentName: o.lastStudent.name, studentGroup: o.lastStudent.group }));
+      setProf({ ...(o.profile || {}) });
       if (o.methods.length) setMethod(o.methods[0].id);
     }).catch(() => setLoadErr(true));
   }, []);
 
-  // Qadamlar ro'yxati foydalanuvchiga qarab (admin: ism-guruh yo'q; titul to'liq bo'lsa so'ralmaydi)
-  const steps = useMemo(() => {
-    if (!opts) return [];
-    const s = ["topic", "count", "lang"];
-    if (opts.needsStudent) s.push("student");
-    if (opts.missingProfile.length) s.push("title");
-    s.push("content", "summary");
-    return s;
-  }, [opts]);
-  const cur = steps[step];
-
-  const back = () => { if (step > 0) { setErrors({}); setStep(step - 1); } else onClose(); };
-  useEffect(() => setBackButton(back), [step, steps]);
-
-  const set = (k, v) => { setD((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
-  const min = workType === "mustaqil" ? opts?.limits.minPages : opts?.limits.minSlides;
-  const max = workType === "mustaqil" ? opts?.limits.maxPages : opts?.limits.maxSlides;
-
-  // Har qadamda o'sha qadam maydonlarini tekshiramiz (server ham baribir tekshiradi)
-  const check = () => {
-    const e = {};
-    if (cur === "topic" && d.topic.trim().length < 3) e.topic = "Mavzu juda qisqa. To'liqroq yozing.";
-    if (cur === "count" && !(Number.isInteger(d.count) && d.count >= min && d.count <= max)) e.count = min + "–" + max + " oralig'ida son tanlang";
-    if (cur === "student") {
-      if (d.studentName.trim().length < 3) e.studentName = "F.I.Sh. ni to'liq yozing";
-      if (!d.studentGroup.trim()) e.studentGroup = "Guruhingizni yozing";
-    }
-    if (cur === "title") {
-      for (const k of opts.missingProfile) {
-        const v = (profileVals[k] || "").trim();
-        if (!v) e[k] = "To'ldiring yoki «-» qo'ying";
-        else if (!/^[-–—]+$/.test(v) && v.length < 2) e[k] = "Kamida 2 ta harf yozing yoki «-» qo'ying";
-      }
-    }
-    if (cur === "content" && contentMode !== "ai" && d.contentText.trim().length < 20) e.contentText = "Kontent juda qisqa. Ko'proq matn kiriting.";
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  };
-
-  const draft = () => ({ ...d, contentText: contentMode === "ai" ? "" : d.contentText });
-
-  const next = async () => {
-    if (!check()) { notify("error"); return; }
-    haptic();
-    if (cur === "title") {
-      setBusy(true);
-      try {
-        const r = await api.saveProfile(profileVals);
-        setOpts((o) => ({ ...o, missingProfile: o.missingProfile.filter((k) => !r.profile[k]) }));
-      } catch (e) {
-        setBusy(false);
-        if (e.data && e.data.errors) { setErrors(e.data.errors); return; }
-        return showAlert("Saqlab bo'lmadi. Qayta urinib ko'ring.");
-      }
-      setBusy(false);
-    }
-    if (steps[step + 1] === "summary") {
-      setBusy(true);
-      try {
-        const q = await api.quote(draft());
-        if (!q.ok) { setErrors(q.errors); setBusy(false); return showAlert(Object.values(q.errors)[0]); }
-        setAmount(q.amount);
-      } catch (_) { setBusy(false); return showAlert("Narxni hisoblab bo'lmadi. Internetni tekshiring."); }
-      setBusy(false);
-    }
-    setStep(step + 1);
-  };
+  const lim = opts ? opts.limits : me.limits;
+  const [min, max] = workType === "mustaqil" ? [lim.minPages, lim.maxPages] : [lim.minSlides, lim.maxSlides];
+  const presets = PRESETS[workType].filter((n) => n >= min && n <= max);
+  const countOk = Number.isInteger(d.count) && d.count >= min && d.count <= max;
+  const free = opts ? opts.isFree : me.isFree;
+  const p = me.prices;
+  const amount = free || !countOk ? (free ? 0 : null)
+    : workType === "mustaqil" ? p.pageBase + p.perPage * d.count : p.slideBase + p.perSlide * d.count;
 
   // Summa inPAY chegarasidan kichik bo'lsa boshqa usul tanlanadi
   useEffect(() => {
@@ -108,14 +71,51 @@ export default function NewOrder({ me, workType, onClose, onCreated }) {
       const alt = opts.methods.find((x) => !x.min || amount >= x.min);
       setMethod(alt ? alt.id : null);
     }
-  }, [amount]);
+  }, [amount, opts]);
+
+  const set = (k, v) => { setD((x) => ({ ...x, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
+  const switchType = (t) => {
+    if (t === workType) return;
+    haptic();
+    setWorkType(t);
+    setCustomCount(false);
+    setD((x) => ({ ...x, count: DEFAULT_COUNT[t] }));
+    setErrors((e) => ({ ...e, count: undefined }));
+  };
+
+  // Brauzer tomonida tekshirish (server ham baribir tekshiradi)
+  const check = () => {
+    const e = {};
+    if (d.topic.trim().length < 3) e.topic = "Mavzuni to'liqroq yozing";
+    if (!countOk) e.count = min + "–" + max + " oralig'ida son tanlang";
+    if (opts.needsStudent) {
+      if (d.studentName.trim().length < 3) e.studentName = "F.I.Sh. ni to'liq yozing";
+      if (!d.studentGroup.trim()) e.studentGroup = "Guruhingizni yozing";
+    }
+    for (const f of me.profileFields) {
+      const v = String(prof[f.key] || "").trim();
+      if (v && !isSkip(v) && v.length < 2) e[f.key] = "Kamida 2 ta harf yozing yoki bo'sh qoldiring";
+    }
+    if (source !== "ai" && d.contentText.trim().length < 20)
+      e.contentText = source === "file" ? "Fayl yuklang yoki «AI o'zi yozadi»ni tanlang" : "Matn juda qisqa: kamida bir-ikki gap yozing";
+    if (!free && !method) e.method = "To'lov usulini tanlang";
+    return e;
+  };
+
+  const showErrors = (e) => {
+    setErrors(e);
+    notify("error");
+    const first = ["topic", "count", "studentName", "studentGroup", ...me.profileFields.map((f) => f.key), "contentText", "method"].find((k) => e[k]);
+    const el = first && document.getElementById("f-" + first);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   const pickFile = async (ev) => {
     const f = ev.target.files && ev.target.files[0];
     ev.target.value = "";
     if (!f) return;
     if (f.size > 15 * 1024 * 1024) return showAlert("Fayl juda katta (eng ko'pi 15 MB).");
-    setBusy(true);
+    setReading(true);
     try {
       const r = await api.uploadContent(f);
       set("contentText", r.text);
@@ -123,176 +123,189 @@ export default function NewOrder({ me, workType, onClose, onCreated }) {
     } catch (e) {
       notify("error");
       showAlert(e.status === 415 ? "Faqat .docx, .txt yoki .pdf fayl." : "Fayldan matn topilmadi. Boshqa fayl tanlang yoki matnni yozing.");
-    } finally { setBusy(false); }
+    } finally { setReading(false); }
   };
 
   const submit = async () => {
-    const free = opts.isFree;
-    if (!free && !method) return showAlert("To'lov usulini tanlang.");
+    const e = check();
+    if (Object.keys(e).length) return showErrors(e);
+    haptic("medium");
     setBusy(true);
+    const profile = {};
+    for (const f of me.profileFields) { const v = String(prof[f.key] || "").trim(); profile[f.key] = isSkip(v) ? "" : v; }
+    const draft = { workType, topic: d.topic, count: d.count, language: d.language, studentName: d.studentName, studentGroup: d.studentGroup,
+      contentText: source === "ai" ? "" : d.contentText, profile };
     try {
-      const r = await api.createOrder(draft(), free ? undefined : method);
+      const r = await api.createOrder(draft, free ? undefined : method);
       notify("success");
       if (r.payment.kind === "inpay") openLink(r.payment.checkoutUrl);
       onCreated(r.orderId);
-    } catch (e) {
+    } catch (err) {
+      const code = err.data && err.data.error;
+      if (code === "invalid" && err.data.errors) { setBusy(false); return showErrors(err.data.errors); }
       notify("error");
-      const code = e.data && e.data.error;
-      const msg = {
-        profile_missing: "Titul ma'lumotlari to'liq emas. «Ma'lumotlarim» bo'limida to'ldiring.",
+      showAlert({
         method_unavailable: "Bu to'lov usuli hozir o'chirilgan. Boshqasini tanlang.",
-        amount_too_small: "inPAY orqali eng kam to'lov " + fmt(e.data && e.data.min) + " so'm. Boshqa usulni tanlang.",
+        amount_too_small: "inPAY orqali eng kam to'lov " + fmt(err.data && err.data.min) + " so'm. Boshqa usulni tanlang.",
         payment_failed: "inPAY hozir javob bermadi. Birozdan keyin urinib ko'ring yoki karta orqali to'lang.",
         too_many_requests: "Juda ko'p urinish. Bir daqiqadan keyin qayta urinib ko'ring.",
-        invalid: e.data && e.data.errors ? Object.values(e.data.errors)[0] : "Ma'lumotlarni tekshiring.",
-      }[code] || "Buyurtma yaratilmadi. Qayta urinib ko'ring.";
-      showAlert(msg);
-    } finally { setBusy(false); }
+      }[code] || "Buyurtma yaratilmadi. Qayta urinib ko'ring.");
+    }
+    setBusy(false);
   };
 
-  if (loadErr) return <div className="screen"><h2>{w.icon} {w.name}</h2><p className="hint">Ma'lumotlarni yuklab bo'lmadi. Ilovani qayta oching.</p></div>;
-  if (!opts) return <div className="center"><div className="spinner" /></div>;
-  if (!opts.isFree && !opts.methods.length)
-    return <div className="screen"><h2>{w.icon} {w.name}</h2><p className="hint">Hozir to'lov usullari yoqilmagan. Admin bilan bog'laning.</p></div>;
+  const savedStudent = useMemo(() => opts && opts.lastStudent.name && d.studentName === opts.lastStudent.name, [opts, d.studentName]);
 
-  const langName = (opts.languages.find((l) => l.code === d.language) || {}).name;
-  const fieldName = (k) => (me.profileFields.find((f) => f.key === k) || { name: k }).name;
+  if (loadErr) return <div className="screen"><h1 className="title md">Yangi buyurtma</h1><p className="hint">Ma'lumotlarni yuklab bo'lmadi. Ilovani qayta oching.</p></div>;
+  if (!opts) return <Loading />;
+  if (!free && !opts.methods.length)
+    return <div className="screen"><h1 className="title md">Yangi buyurtma</h1><p className="hint">Hozir to'lov usullari yoqilmagan. Admin bilan bog'laning.</p></div>;
+
+  const Err = ({ k }) => (errors[k] ? <span className="field-error">{errors[k]}</span> : null);
 
   return (
     <div className="screen">
-      <div className="wizard-head">
-        <h2>{w.icon} {w.name}</h2>
-        <span className="hint">{step + 1} / {steps.length}</span>
+      <div>
+        <p className="eyebrow">Yangi buyurtma</p>
+        <h1 className="title md">Buyurtma ma'lumotlari</h1>
+        <p className="hint" style={{ marginTop: 6 }}>Hammasi shu sahifada. <b className="c-blue">*</b> belgilisi majburiy, qolganini bo'sh qoldirsangiz ham bo'ladi.</p>
       </div>
-      <div className="wizard-bar"><div style={{ width: ((step + 1) / steps.length) * 100 + "%" }} /></div>
 
-      {cur === "topic" && (
-        <Section title="Mavzuni yozing">
-          <textarea className="input" rows={3} maxLength={300} autoFocus value={d.topic}
-            placeholder="Masalan: Quyosh energiyasidan foydalanish" onChange={(e) => set("topic", e.target.value)} />
-          <Err text={errors.topic} />
-        </Section>
-      )}
+      <div className="seg">
+        <button className={workType === "taqdimot" ? "on" : ""} onClick={() => switchType("taqdimot")}>Taqdimot</button>
+        <button className={workType === "mustaqil" ? "on" : ""} onClick={() => switchType("mustaqil")}>Mustaqil ish</button>
+      </div>
 
-      {cur === "count" && (
-        <Section title={"Necha " + w.unit + "?"}>
-          <div className="chips">
-            {PRESETS[workType].filter((n) => n >= min && n <= max).map((n) => (
-              <button key={n} className={"chip" + (d.count === n ? " on" : "")} onClick={() => set("count", n)}>{n}</button>
-            ))}
-          </div>
-          <label className="field-label">Boshqa son ({min}–{max})</label>
-          <input className="input" type="number" inputMode="numeric" min={min} max={max} value={d.count ?? ""}
-            onChange={(e) => set("count", e.target.value === "" ? null : parseInt(e.target.value, 10))} />
-          {!opts.isFree && d.count >= min && d.count <= max && (
-            <p className="hint top">Taxminiy narx: {fmt((workType === "mustaqil" ? me.prices.pageBase + me.prices.perPage * d.count : me.prices.slideBase + me.prices.perSlide * d.count))} {opts.currency}</p>
-          )}
-          <Err text={errors.count} />
-        </Section>
-      )}
-
-      {cur === "lang" && (
-        <Section title={w.name + " tili"}>
-          <div className="options">
-            {opts.languages.map((l) => (
-              <button key={l.code} className={"option" + (d.language === l.code ? " on" : "")} onClick={() => set("language", l.code)}>
-                <span>{{ uz: "🇺🇿", ru: "🇷🇺", en: "🇬🇧" }[l.code]} {l.name[0].toUpperCase() + l.name.slice(1)}</span>
-                {d.language === l.code && <span className="tick">✓</span>}
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {cur === "student" && (
-        <Section title="Titulga yoziladigan ma'lumot">
-          <label className="field-label">F.I.Sh.</label>
-          <input className="input" value={d.studentName} placeholder="Toshmatov Jasur Hamidovich" onChange={(e) => set("studentName", e.target.value)} />
-          <Err text={errors.studentName} />
-          <label className="field-label top">Guruh</label>
-          <input className="input" value={d.studentGroup} placeholder="21-MTI-1" onChange={(e) => set("studentGroup", e.target.value)} />
-          <Err text={errors.studentGroup} />
-        </Section>
-      )}
-
-      {cur === "title" && (
-        <Section title="Titul sahifa uchun">
-          <p className="hint">Bir marta so'raladi va saqlanadi. Kerak bo'lmasa «-» qo'ying.</p>
-          {opts.missingProfile.map((k) => (
-            <div key={k} className="stack">
-              <label className="field-label">{fieldName(k)}</label>
-              <input className="input" value={profileVals[k] || ""} onChange={(e) => { setProfileVals((p) => ({ ...p, [k]: e.target.value })); setErrors((x) => ({ ...x, [k]: undefined })); }} />
-              <Err text={errors[k]} />
+      <section className="section">
+        <SectionHead title="Ish haqida" tag="req" />
+        <div className="card stack">
+          <label className="field" id="f-topic">
+            <span className="field-label">Mavzu <span className="star">*</span></span>
+            <textarea className={"input" + (errors.topic ? " err" : "")} rows={3} maxLength={300} value={d.topic}
+              placeholder="Masalan: Quyosh energiyasidan foydalanish istiqbollari" onChange={(e) => set("topic", e.target.value)} />
+            <Err k="topic" />
+          </label>
+          <div className="field" id="f-count">
+            <span className="field-label">{w.units} <span className="star">*</span></span>
+            <div className="chips">
+              {presets.map((n) => (
+                <button key={n} className={"chip" + (!customCount && d.count === n ? " on" : "")} onClick={() => { setCustomCount(false); set("count", n); }}>{n}</button>
+              ))}
+              <button className={"chip" + (customCount ? " on" : "")} onClick={() => { setCustomCount(true); set("count", null); }}>Boshqa</button>
             </div>
+            {customCount && (
+              <input className={"input" + (errors.count ? " err" : "")} type="number" inputMode="numeric" min={min} max={max} autoFocus
+                placeholder={min + "–" + max + " oralig'ida"} value={d.count ?? ""}
+                onChange={(e) => set("count", e.target.value === "" ? null : parseInt(e.target.value, 10))} />
+            )}
+            <Err k="count" />
+          </div>
+          <div className="field">
+            <span className="field-label">Til <span className="star">*</span></span>
+            <div className="seg">
+              {opts.languages.map((l) => (
+                <button key={l.code} className={d.language === l.code ? "on" : ""} onClick={() => set("language", l.code)}>{cap(l.name)}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {opts.needsStudent && (
+        <section className="section">
+          <SectionHead title="Talaba" tag="req" />
+          <div className="card stack">
+            <label className="field" id="f-studentName">
+              <span className="field-label">F.I.Sh. <span className="star">*</span></span>
+              <input className={"input" + (errors.studentName ? " err" : "")} value={d.studentName} maxLength={80} autoComplete="name"
+                placeholder="Masalan: Toshmatov Jasur Hamidovich" onChange={(e) => set("studentName", e.target.value)} />
+              <Err k="studentName" />
+            </label>
+            <label className="field" id="f-studentGroup">
+              <span className="field-label">Guruh <span className="star">*</span></span>
+              <input className={"input" + (errors.studentGroup ? " err" : "")} value={d.studentGroup} maxLength={40}
+                placeholder="Masalan: 21-MTI-1" onChange={(e) => set("studentGroup", e.target.value)} />
+              <Err k="studentGroup" />
+            </label>
+            {savedStudent && <span className="saved-note"><Icon name="check" size={14} stroke={2.6} />Oldingi buyurtmadan eslab qolindi</span>}
+          </div>
+        </section>
+      )}
+
+      <section className="section">
+        <SectionHead title="Titul varag'i" tag="opt" />
+        <div className="card stack">
+          {me.profileFields.map((f) => (
+            <label className="field" key={f.key} id={"f-" + f.key}>
+              <span className="field-label">{f.name}</span>
+              <input className={"input" + (errors[f.key] ? " err" : "")} value={isSkip(prof[f.key]) ? "" : prof[f.key] || ""} maxLength={120}
+                placeholder={EXAMPLES[f.key] || "Bo'sh qolsa titulda chiqmaydi"}
+                onChange={(e) => { setProf((x) => ({ ...x, [f.key]: e.target.value })); setErrors((x) => ({ ...x, [f.key]: undefined })); }} />
+              <Err k={f.key} />
+            </label>
           ))}
-        </Section>
+          <span className="field-help">To'ldirganlaringiz keyingi buyurtmalar uchun eslab qolinadi. Bo'sh maydon titulda chiqmaydi.</span>
+        </div>
+      </section>
+
+      <section className="section" id="f-contentText">
+        <SectionHead title="Matn manbasi" tag="opt" />
+        <div className="card list">
+          {SOURCES.map((s) => (
+            <button key={s.key} className="radio-row" onClick={() => { setSource(s.key); setErrors((x) => ({ ...x, contentText: undefined })); }}>
+              <span className="radio-text"><span className="radio-title">{s.title}</span><span className="radio-sub">{s.sub}</span></span>
+              <span className={"dot" + (source === s.key ? " on" : "")}>{source === s.key && <Icon name="check" size={12} stroke={3} />}</span>
+            </button>
+          ))}
+        </div>
+        {source === "text" && (
+          <textarea className={"input" + (errors.contentText ? " err" : "")} rows={7} value={d.contentText}
+            placeholder="Ma'ruza matni yoki asosiy fikrlar..." onChange={(e) => set("contentText", e.target.value)} />
+        )}
+        {source === "file" && (
+          <>
+            <input ref={fileRef} type="file" accept=".docx,.txt,.pdf,.md" hidden onChange={pickFile} />
+            <button className="btn soft small" disabled={reading} onClick={() => fileRef.current && fileRef.current.click()}>
+              <Icon name="upload" size={18} />{reading ? "O'qilmoqda..." : d.contentText ? "Boshqa fayl tanlash" : "Fayl tanlash"}
+            </button>
+            {d.contentText && <span className="saved-note"><Icon name="check" size={14} stroke={2.6} />{fmt(d.contentText.length)} belgi matn olindi</span>}
+          </>
+        )}
+        <Err k="contentText" />
+      </section>
+
+      {!free && (
+        <section className="section" id="f-method">
+          <SectionHead title="To'lov usuli" />
+          {opts.methods.map((m) => {
+            const tooSmall = m.min && amount != null && amount < m.min;
+            const inpay = m.id === "inpay";
+            return (
+              <button key={m.id} disabled={tooSmall} className={"pay-opt" + (method === m.id ? " on" : "")} onClick={() => { setMethod(m.id); setErrors((x) => ({ ...x, method: undefined })); }}>
+                <span className={"ic " + (inpay ? "blue" : "green")}><Icon name={inpay ? "bolt" : "card"} size={20} /></span>
+                <span className="radio-text">
+                  <span className="radio-title">{inpay ? "Onlayn to'lov" : "Kartaga o'tkazma"}</span>
+                  <span className="radio-sub">{tooSmall ? "Eng kam summa " + fmt(m.min) + " so'm" : inpay ? "inPAY orqali, darhol tasdiqlanadi" : "Chek rasmini yuklaysiz, admin tasdiqlaydi"}</span>
+                </span>
+                <span className={"dot" + (method === m.id ? " on" : "")}>{method === m.id && <Icon name="check" size={12} stroke={3} />}</span>
+              </button>
+            );
+          })}
+          <Err k="method" />
+        </section>
       )}
 
-      {cur === "content" && (
-        <Section title="Kontent">
-          <div className="options">
-            {[["ai", "🤖 AI mavzudan o'zi yozsin"], ["text", "✍️ Matnni o'zim yozaman"], ["file", "📎 Fayl yuklayman (.docx, .txt, .pdf)"]].map(([k, label]) => (
-              <button key={k} className={"option" + (contentMode === k ? " on" : "")} onClick={() => { setContentMode(k); setErrors({}); }}>
-                <span>{label}</span>{contentMode === k && <span className="tick">✓</span>}
-              </button>
-            ))}
+      <div className="bottom-bar">
+        <div className="bottom-inner">
+          <div className="total-row">
+            <span>Narxi</span>
+            <b>{free ? "Bepul" : amount != null ? fmt(amount) + " " + opts.currency : "—"}</b>
           </div>
-          {contentMode === "text" && (
-            <textarea className="input top" rows={7} value={d.contentText} placeholder="Ma'ruza matni yoki asosiy fikrlar..."
-              onChange={(e) => set("contentText", e.target.value)} />
-          )}
-          {contentMode === "file" && (
-            <div className="top">
-              <input ref={fileRef} type="file" accept=".docx,.txt,.pdf,.md" hidden onChange={pickFile} />
-              <button className="btn ghost wide" disabled={busy} onClick={() => fileRef.current && fileRef.current.click()}>
-                {busy ? "O'qilmoqda..." : d.contentText ? "Boshqa fayl tanlash" : "Fayl tanlash"}
-              </button>
-              {d.contentText && <p className="ok-text top">✅ {fmt(d.contentText.length)} belgi matn olindi</p>}
-            </div>
-          )}
-          <Err text={errors.contentText} />
-        </Section>
-      )}
-
-      {cur === "summary" && (
-        <>
-          <Section title="Buyurtma">
-            <dl className="summary">
-              <dt>Mavzu</dt><dd>{d.topic.trim()}</dd>
-              <dt>Hajm</dt><dd>{d.count} {w.unit}, {w.file}</dd>
-              <dt>Til</dt><dd>{langName}</dd>
-              {opts.needsStudent && <><dt>Talaba</dt><dd>{d.studentName.trim()} — {d.studentGroup.trim()}</dd></>}
-              <dt>Kontent</dt><dd>{contentMode === "ai" ? "AI yaratadi" : "yuklangan (" + fmt(d.contentText.length) + " belgi)"}</dd>
-            </dl>
-            <div className="total">{opts.isFree ? "🎁 Bepul" : <>Narx: <b>{fmt(amount)} {opts.currency}</b></>}</div>
-          </Section>
-          {!opts.isFree && (
-            <Section title="To'lov usuli">
-              <div className="options">
-                {opts.methods.map((m) => {
-                  const tooSmall = m.min && amount < m.min;
-                  return (
-                    <button key={m.id} disabled={tooSmall} className={"option" + (method === m.id ? " on" : "")} onClick={() => setMethod(m.id)}>
-                      <span>{m.id === "manual" ? "💳 " : "⚡ "}{m.label}{tooSmall ? " (eng kami " + fmt(m.min) + ")" : ""}</span>
-                      {method === m.id && <span className="tick">✓</span>}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="hint top">{method === "inpay" ? "To'lov sahifasi ochiladi. To'lov o'tgach ish avtomatik tayyorlanadi." : "Karta raqami ko'rsatiladi. O'tkazib, chek rasmini shu yerga yuklaysiz."}</p>
-            </Section>
-          )}
-        </>
-      )}
-
-      <button className="btn wide" disabled={busy} onClick={cur === "summary" ? submit : next}>
-        {busy ? "Kuting..." : cur === "summary" ? (opts.isFree ? "Tayyorlashni boshlash" : method === "inpay" ? "To'lovga o'tish" : "Buyurtma berish") : "Keyingi"}
-      </button>
+          <button className="btn" disabled={busy || reading} onClick={submit}>
+            {busy ? "Kuting..." : free ? "Tayyorlashni boshlash" : method === "inpay" ? "Buyurtma berish va to'lash" : "Buyurtma berish"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
-
-function Section({ title, children }) {
-  return <section className="section"><div className="section-title">{title}</div>{children}</section>;
-}
-function Err({ text }) { return text ? <div className="field-error">{text}</div> : null; }
