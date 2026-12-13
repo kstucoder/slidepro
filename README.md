@@ -8,7 +8,7 @@ Foydalanuvchi mavzu beradi (ixtiyoriy: o'z kontentini yuklaydi), sahifa sonini t
 - 📑 Har bir taqdimotda kafolatlangan struktura: titul → reja (mundarija) → asosiy bo'limlar → xulosa → foydalanilgan adabiyotlar (AI unutsa ham tizim o'zi joylashtiradi)
 - 📝 Mavzu + ixtiyoriy sahifa soni (inline tugmalar yoki qo'lda kiritish, 6–20)
 - 📎 Kontent: foydalanuvchi `.docx`/`.txt`/`.pdf` yoki matn yuborsa — slaydlar shunga asoslanadi; aks holda AI o'zi yozadi
-- 💳 To'lov: **manual** (karta + chek → admin tasdiq) va **avtomatik** (Click, Payme)
+- 💳 To'lov: **inPAY** (avtomatik: Uzcard, Humo, Click, Payme bitta havolada) va **karta + chek** (admin tasdiqlaydi, sukut bo'yicha o'chiq)
 - 🤖 AI provayder: Anthropic (Claude), OpenAI (GPT), yoki ikkalasi (zaxirali failover) — admin tanlaydi
 - 🗂 Kesh + kanal: tayyor fayllar maxsus kanalga yuboriladi; bir xil mavzu+slayd qayta so'ralsa qaytadan yaratilmaydi, keshdan tezkor beriladi
 - 🛠 Professional admin panel: buyurtmalar (tasdiqlangan/tasdiqlanmagan), adminlar ro'yxati, bepul foydalanuvchilar, AI provayder, to'lov usullari, narx, karta
@@ -21,7 +21,7 @@ Foydalanuvchi mavzu beradi (ixtiyoriy: o'z kontentini yuklaydi), sahifa sonini t
 /start → 🎨 Taqdimot yaratish → mavzu → sahifa soni →
   kontent (yuklash / AI yozsin) → narx + to'lov usuli →
     manual: karta ko'rsatiladi → chek yuboriladi → admin tasdiqlaydi
-    avtomatik: Click/Payme havola → to'lov → webhook tasdiq
+    avtomatik: inPAY havola → to'lov → bot holatni o'zi tekshiradi
   → taqdimot generatsiya qilinadi → foydalanuvchiga .pptx yuboriladi
 ```
 
@@ -44,7 +44,7 @@ npm start
 ## Muhit o'zgaruvchilari (.env)
 
 Majburiy: `BOT_TOKEN`, `ANTHROPIC_API_KEY`, `ADMIN_IDS` (vergul bilan).
-Qolganlari `.env.example` da izohlangan (narx, karta, to'lov usullari, Click/Payme).
+Qolganlari `.env.example` da izohlangan (narx, karta, to'lov usullari, inPAY).
 
 `ADMIN_IDS` ni bilish uchun: botga yozing va `@userinfobot` dan o'z Telegram ID'ingizni oling.
 
@@ -55,29 +55,13 @@ Qolganlari `.env.example` da izohlangan (narx, karta, to'lov usullari, Click/Pay
 3. Railway `Dockerfile` ni avtomatik aniqlaydi (yoki Settings → Build'da tanlang).
 4. **Variables** bo'limida `.env.example` dagi o'zgaruvchilarni qo'shing.
 5. **Volume** ulang: Settings → Volumes → mount path `/data`, va `DB_PATH=/data/bot.sqlite` qiling (aks holda redeploy'da baza o'chadi).
-6. Avtomatik to'lov uchun `PUBLIC_URL` ni Railway bergan domenga moslang (mas. `https://yourapp.up.railway.app`).
-7. Deploy. Bot long-polling'da ishlaydi; webhook URL'lar to'lov tizimlari uchun ochiq bo'ladi.
+6. (Ixtiyoriy) inPAY webhook'i uchun `PUBLIC_URL` ni Railway bergan domenga moslang. inPAY usiz ham ishlaydi.
+7. Deploy. Bot long-polling'da ishlaydi.
 
 ## To'lov tizimlari
 
-### Manual (karta + chek)
-To'liq ishlaydi. Admin botdan karta raqamini o'rnatadi. Foydalanuvchi to'lab, chek (rasm) yuboradi. Adminlar chekni "✅ Tasdiqlash / ❌ Rad etish" tugmalari bilan oladi. Tasdiqlangach taqdimot avtomatik yaratiladi.
-
-### Click (avtomatik)
-`CLICK_ENABLED=true` + merchant ma'lumotlari kerak. Click panelida webhook URL:
-```
-https://<PUBLIC_URL>/payments/click
-```
-Click "Prepare" (action=0) va "Complete" (action=1) so'rovlarini shu manzilga yuboradi. Imzo (md5) `CLICK_SECRET_KEY` bilan tekshiriladi.
-⚠️ Haqiqiy merchant hisobi va Click **sandbox** sinovi talab etiladi.
-
-### Payme (avtomatik)
-`PAYME_ENABLED=true` + merchant ma'lumotlari kerak. Payme kabinetida endpoint:
-```
-https://<PUBLIC_URL>/payments/payme
-```
-JSON-RPC metodlari amalga oshirilgan: CheckPerformTransaction, CreateTransaction, PerformTransaction, CancelTransaction, CheckTransaction. Avtorizatsiya: Basic `Paycom:PAYME_KEY`. Summalar **tiyin**da (so'm × 100).
-⚠️ Haqiqiy merchant hisobi va Payme **sandbox** sinovi talab etiladi.
+### Karta + chek (sukut bo'yicha o'chiq)
+Yoqish uchun `MANUAL_ENABLED=true` yoki botdagi 🛠 Admin panel → 💳 To'lov usullari. Admin botdan karta raqamini o'rnatadi. Foydalanuvchi to'lab, chek (rasm) yuboradi. Adminlar chekni "✅ Tasdiqlash / ❌ Rad etish" tugmalari bilan oladi. Tasdiqlangach taqdimot avtomatik yaratiladi.
 
 ### inPAY (avtomatik, API v2)
 Bitta tugma orqali Uzcard, Humo, Click va Payme bilan to'lash. Railway Variables'ga qo'shiladi:
@@ -112,8 +96,7 @@ pptx-bot/
     ├── content/extract.js  # docx/txt/pdf dan matn ajratish
     ├── payments/
     │   ├── fulfill.js      # to'lovdan keyin generatsiya+yuborish
-    │   ├── click.js        # Click integratsiyasi
-    │   └── payme.js        # Payme integratsiyasi
+    │   └── inpay.js        # inPAY integratsiyasi
     │                       # (manual to'lov oqimi bot.js ichida)
     └── generator/          # taqdimot generatori (13 layout, 6 palitra)
         ├── theme.js
