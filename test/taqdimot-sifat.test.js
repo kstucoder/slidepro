@@ -97,7 +97,7 @@ test("uzun matn qutiga sig'adigan shriftga tushiriladi, juda uzuni qisqartirilad
   const big = fitText("300 dan ortiq ko'rsatkich", { w: 3.5, h: 1.05, fontFace: "Cambria", fontSize: 48, bold: true });
   assert.ok(big.opts.fontSize < 48);
   // runlar mutanosib kichrayadi
-  const runs = [{ text: "2,5 dan ortiq ko'rsatkich", options: { fontSize: 40 } }, { text: " GVt", options: { fontSize: 15 } }];
+  const runs = [{ text: "2,5 ming", options: { fontSize: 40 } }, { text: " GVt", options: { fontSize: 15 } }];
   const rr = fitText(runs, { w: 2.2, h: 0.75, fontFace: "Cambria", fontSize: 40 });
   assert.ok(rr.content[0].options.fontSize < 40);
   assert.ok(rr.content[1].options.fontSize < 15);
