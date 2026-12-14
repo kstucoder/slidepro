@@ -90,7 +90,7 @@ async function sendStart(ctx) {
   const freeNote = isFree(ctx.from.id) ? "\n\n🎁 Sizda <b>bepul foydalanish</b> huquqi bor!" : "";
   await ctx.reply(
     "Assalomu alaykum, "+esc(ctx.from.first_name||"do'st")+"! 👋\n\n"+
-    "Men <b>taqdimot</b> (.pptx) va <b>mustaqil ish</b> (.docx) yaratuvchi botman.\n\n"+
+    "Men <b>Sessiya Yordamchi</b> — <b>taqdimot</b> (.pptx) va <b>mustaqil ish</b> (.docx) yaratuvchi botman.\n\n"+
     "Mavzu bering — siz uchun professional hujjat tayyorlayman."+freeNote+"\n\nMenyudan tanlang 👇",
     { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) }
   );
