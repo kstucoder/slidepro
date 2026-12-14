@@ -31,7 +31,7 @@ export default function Home({ me, go, open, newOrder }) {
       <header className="top-row">
         <div>
           <p className="eyebrow">Assalomu alaykum, {name}</p>
-          <h1 className="title">SlidePro</h1>
+          <h1 className="title">Sessiya Yordamchi</h1>
         </div>
         <Avatar user={me.user} onClick={() => go("profile")} />
       </header>
