@@ -11,7 +11,7 @@ const crypto = require("crypto");
 
 // Fayl tuzilishi o'zgarganda shu raqam oshiriladi: eski versiyada yaratilgan
 // (masalan, adabiyotlari "[object Object]" bo'lib chiqqan) fayllar qayta yuborilmaydi.
-const GEN_VERSION = "g2";
+const GEN_VERSION = "g3";
 
 const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 
