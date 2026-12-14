@@ -8,10 +8,22 @@
 //   Har bir bob promtiga boshqa boblarning formula/chart ro'yxati BAN LIST sifatida uzatiladi.
 //   → Parallel generatsiyada ham takrorlanish imkonsiz.
 
-const WORDS_PER_PAGE = 420;
-const SERVICE_PAGES  = 5; // muqova + reja + adabiyotlar + ~2 bo'shliq
+// Bitta to'liq matnli betga sig'adigan so'z (TNR 14 pt, 1,5 interval, GOST hoshiyalari;
+// pagefit.js dagi WORDS_PER_FULL_PAGE bilan bir xil hisob)
+const { rule: langRule, langCode } = require("../lang-check");
+
+const WORDS_PER_PAGE = 318;
+// Matn uchun so'z hajmi: so'ralgan betdan xizmat betlari (muqova, reja, adabiyotlar),
+// har bob yangi betdan boshlanishidagi bo'sh joy, chizmalar va jadval/formulalar egallaydigan
+// joy ayiriladi. Maqsad so'ralgandan ~1 bet ko'proq: ortig'ini dastur bepul qisqartiradi,
+// kam chiqsa esa qo'shimcha AI so'rovi kerak bo'lardi.
 function wordsForPages(pages) {
-  return Math.round(Math.max(pages - SERVICE_PAGES, 3) * WORDS_PER_PAGE);
+  const p = Math.max(3, Number(pages) || 10);
+  const mains = p <= 15 ? 3 : p <= 25 ? 4 : 5;
+  const chapters = mains + 2;
+  const drawings = p <= 10 ? 3 : p <= 20 ? 4 : p <= 30 ? 5 : 6;
+  const textPages = (p + 1) - 3 - chapters * 0.45 - drawings * 0.45 - 0.5;
+  return Math.round(Math.max(textPages, 2) * WORDS_PER_PAGE);
 }
 
 // ===================== 1-BOSQICH: OUTLINE =====================
@@ -26,13 +38,17 @@ function outlineUserPrompt({ topic, pages, language, studentName, studentGroup, 
     ? `\n\nFoydalanuvchi quyidagi manba kontentini berdi — asosiy g'oyalar va faktlar SHUNGA asoslansin:\n---\n${sourceContent.slice(0,3000)}\n---`
     : "";
 
-  return `Akademik mustaqil ish uchun tuzilma (outline) yarat.
+  const strict = langRule(lang, topic);
+  const titleRule = langCode(lang) === "uz"
+    ? "mavzu AYNAN berilganidek (o'zgartirilmasin)"
+    : "mavzuning " + lang + " tiliga aniq tarjimasi (ma'nosi o'zgarmasin)";
+  return `${strict ? strict + "\n\n" : ""}Akademik mustaqil ish uchun tuzilma (outline) yarat.
 
 Talablar:
 - Mavzu: "${topic}"
 - Til: ${lang}
 - Barcha sarlavhalar (Kirish va Xulosa ham), meta.title va izohlar faqat ${lang} tilida yozilsin
-- Sahifalar soni: ${pages} (jami ≈ ${totalWords} so'z asosiy kontent)
+- Sahifalar soni: ${pages} (jami ≈ ${totalWords} so'z asosiy kontent; bu hajmdan OSHIRMA, chizma va jadvallar qolgan joyni egallaydi)
 - Talaba: ${studentName || "F.I.Sh."}, guruh: ${studentGroup || "—"}
 - Muassasa: ${org || "O'quv muassasasi"}
 - Rahbar: ${supervisor || "O'qituvchi"}${contentNote}
@@ -40,7 +56,7 @@ Talablar:
 JSON strukturasida qaytargin:
 {
   "meta": {
-    "title": "${String(topic).replace(/"/g, "'")}",
+    "title": "${langCode(lang) === "uz" ? String(topic).replace(/"/g, "'") : "<mavzu tarjimasi>"}",
     "type": "MUSTAQIL ISH",
     "org": "${org || "O'quv muassasasi"}",
     "department": "tegishli kafedra yoki bo'lim",
@@ -116,7 +132,7 @@ TUZILMA QOIDALARI:
 - Har asosiy bo'lim BOSHQA JIHATNI yoritsin: nazariy / amaliy / taqqoslov / prognoz
 - "bob" so'zi sarlavhada BO'LMASIN
 - word_target yig'indisi ≈ ${totalWords}
-- meta.title — mavzu AYNAN berilganidek (o'zgartirilmasin)
+- meta.title — ${titleRule}
 
 FORMULALAR (mavzuning tabiatiga qarab):
 - ANIQ FANLAR (matematika, fizika, kimyo, muhandislik, iqtisodiyot, CS, biologiya):
@@ -212,7 +228,7 @@ function chapterUserPrompt({ chapter, outline, language, sourceContent, chapterI
   const diagramCount = Number(chapter.diagram_count) || 0;
   const lang = language || "o'zbek";
   const wt = chapter.word_target || 400;
-  const paraCount = Math.max(4, Math.ceil(wt / 110));
+  const paraCount = Math.max(2, Math.round(wt / 105));
   const contentNote = sourceContent
     ? `\nManba kontent (asosiy g'oyalar shunga asoslansin):\n---\n${sourceContent.slice(0,2000)}\n---`
     : "";
@@ -290,12 +306,13 @@ Yozish kerak:
     ? `\nBu bob uchun rejalashtirilgan formulalar (AYNAN SHULARNI ishlatgin):\n${plans.map((f,i)=>{const l=typeof f==="string"?f:f.latex; const c=typeof f==="object"&&f.concept?` — ${f.concept}`:""; return `  ${i+1}. ${l}${c}`;}).join("\n")}`
     : "";
 
-  return `Mustaqil ish uchun bob kontentini yarat.
+  const strict = langRule(lang, outline.meta?.title || "");
+  return `${strict ? strict + "\n\n" : ""}Mustaqil ish uchun bob kontentini yarat.
 
 Ish: "${outline.meta?.title || "Mavzu"}" (${lang} tilida)
 Bob: "${chapter.title}" (${chapterIndex+1}/${totalChapters})
-So'z maqsadi: KAMIDA ${wt} so'z
-Paragraflar: KAMIDA ${paraCount} ta, har biri 100-140 so'z
+So'z maqsadi: taxminan ${wt} so'z (±10%; ish so'ralgan bet soniga sig'ishi kerak, OSHIRIB YUBORMA)
+Paragraflar: taxminan ${paraCount} ta, har biri 90-120 so'z
 
 Formulalar: ${chapter.formula_count || 0} ta${plannedFormulas}
 Grafiklar: ${chapter.chart_count || 0} ta${chartTypeGuide}

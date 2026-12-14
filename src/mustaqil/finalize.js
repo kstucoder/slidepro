@@ -56,15 +56,23 @@ function validChart(c) {
   return Array.isArray(c.values) && c.values.some((v) => Number.isFinite(Number(v))) && c.values.length >= 2;
 }
 
+// Dastur o'zi yasaydigan chizma nomlari tanlangan tilda
+const AUTO_TITLES = {
+  uz: { structure: (t) => `${t} tarkibi`, tableData: "Jadval ma'lumotlari" },
+  ru: { structure: (t) => `Структура: ${t}`, tableData: "Данные таблицы" },
+  en: { structure: (t) => `Structure of ${t}`, tableData: "Table data" },
+};
+const autoTitles = (lang) => AUTO_TITLES[langCode(lang)] || AUTO_TITLES.uz;
+
 // Bo'lim sarlavhalaridan tarkibiy blok-sxema (AI'siz, faqat tuzilmadan)
-function structuralDiagram(ch) {
+function structuralDiagram(ch, lang) {
   const heads = (ch.content || []).filter((c) => c.type === "heading" && c.level === 2)
     .map((h) => String(h.text || "").replace(/^\d+(\.\d+)*\.?\s*/, "").trim()).filter(Boolean);
   if (heads.length < 2) return null;
   return {
     type: "diagram", layout: "structure", root: String(ch.title || "").replace(/^\d+[\s.-]*bob[\s.]*/i, ""),
     nodes: heads.slice(0, 5).map((t) => ({ text: t })),
-    title: `${String(ch.title || "").replace(/^\d+[\s.-]*bob[\s.]*/i, "")} tarkibi`,
+    title: autoTitles(lang).structure(String(ch.title || "").replace(/^\d+[\s.-]*bob[\s.]*/i, "")),
     _auto: true,
   };
 }
@@ -78,7 +86,7 @@ function insertFigure(ch, fig) {
 }
 
 // Jadvaldagi sonli ustundan grafik (faqat jadvalning o'z ma'lumotlari)
-function chartFromTable(t) {
+function chartFromTable(t, lang) {
   const headers = Array.isArray(t.headers) ? t.headers : [];
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter(Array.isArray);
   if (rows.length < 3 || rows.length > 8) return null;
@@ -91,10 +99,12 @@ function chartFromTable(t) {
     if (vals.every((v) => v !== null)) {
       const labels = rows.map((r) => String(r[0] || "").slice(0, 28));
       if (labels.some((l) => !l)) return null;
-      const title = String(t.caption || t.title || "").replace(/^\s*\d+[-–]?\s*jadval[.:]?\s*/i, "").trim();
+      const title = String(t.caption || t.title || "")
+        .replace(/^\s*\d+[-–]?\s*jadval[.:]?\s*/i, "")
+        .replace(/^\s*(таблица|table)\s*\d+[.:]?\s*/i, "").trim();
       return {
         type: "chart", chartType: "bar", labels, values: vals,
-        title: `${title || "Jadval ma'lumotlari"}${headers[col] ? ` (${headers[col]})` : ""}`,
+        title: `${title || autoTitles(lang).tableData}${headers[col] ? ` (${headers[col]})` : ""}`,
         _auto: true,
       };
     }
@@ -102,7 +112,7 @@ function chartFromTable(t) {
   return null;
 }
 
-function ensureDrawings(chapters, pages, log = () => {}) {
+function ensureDrawings(chapters, pages, log = () => {}, lang = "uz") {
   const { min, max } = planDrawingCount(pages);
   // 1) yaroqsiz grafik/sxemalarni olib tashlash, kirish/xulosadan chizmalarni chiqarish
   chapters.forEach((ch) => {
@@ -123,7 +133,7 @@ function ensureDrawings(chapters, pages, log = () => {}) {
     for (const ch of chapters.filter(isMain)) {
       if (total >= min) break;
       if (figures(ch).some((f) => f._auto)) continue;
-      const d = structuralDiagram(ch);
+      const d = structuralDiagram(ch, lang);
       if (d) { insertFigure(ch, d); total++; log(`'${ch.title}' uchun tuzilma sxemasi qo'shildi`); }
     }
   }
@@ -133,7 +143,7 @@ function ensureDrawings(chapters, pages, log = () => {}) {
       const c = ch.content || [];
       for (let i = 0; i < c.length && total < min; i++) {
         if (c[i].type !== "table" || c[i]._charted) continue;
-        const g = chartFromTable(c[i]);
+        const g = chartFromTable(c[i], lang);
         if (g) { c[i]._charted = true; c.splice(i + 1, 0, g); total++; log("jadval ma'lumotidan grafik qo'shildi"); }
       }
       if (total >= min) break;
