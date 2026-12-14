@@ -323,7 +323,32 @@ function stepRemoveFormula(chapters) {
 
 // oxirgi chora: bo'limda 1 ta paragraf qolguncha
 const stepRemoveParagraphLast = (chapters) => stepRemoveParagraph(chapters, 1);
-const SHRINK_STEPS = [stepRemoveParagraph, stepShortenParagraph, stepRemoveTable, stepRemoveFormula, stepRemoveParagraphLast];
+
+// Juda oxirgi chora (kichik hajmli ishlar uchun): 3+ kichik bo'limli bobdan oxirgi
+// kichik bo'limni butunlay olib tashlash. Chizma bor bo'limga tegilmaydi, bobda
+// kamida 1 ta formula qoladi; eng ko'p so'zli bob tanlanadi.
+const DRAWING = new Set(["chart", "diagram", "image", "figure"]);
+function stepRemoveSection(chapters) {
+  let best = null;
+  chapters.forEach((ch, ci) => {
+    if (!isMainCh(ch)) return;
+    const c = ch.content || [];
+    const heads = c.map((x, i) => (x.type === "heading" ? i : -1)).filter((i) => i >= 0);
+    if (heads.length < 3) return;
+    const a = heads[heads.length - 1];
+    const part = c.slice(a);
+    if (part.some((x) => DRAWING.has(x.type) || (x.type === "table" && x._charted))) return;
+    const formulasLeft = c.slice(0, a).filter((x) => x.type === "formula").length;
+    if (part.some((x) => x.type === "formula") && formulasLeft < 1) return;
+    const words = c.reduce((s, x) => s + (x.type === "paragraph" ? countWords(x.text) : 0), 0);
+    if (!best || words > best.words) best = { ci, a, words, part };
+  });
+  if (!best) return 0;
+  const removed = 25 + best.part.reduce((s, x) => s + (x.type === "paragraph" ? countWords(x.text) : x.type === "table" ? 120 : x.type === "formula" ? 60 : 0), 0);
+  chapters[best.ci].content.splice(best.a);
+  return removed;
+}
+const SHRINK_STEPS = [stepRemoveParagraph, stepShortenParagraph, stepRemoveTable, stepRemoveFormula, stepRemoveParagraphLast, stepRemoveSection];
 
 // Kamida wordsToRemove so'zga teng joy bo'shatilguncha qadamlar; nechta so'z bo'shagani qaytadi.
 function shrinkContent(chapters, wordsToRemove) {
@@ -374,7 +399,7 @@ async function fitToPages(chapters, { pages, maxOver = 2, count, after = () => {
 }
 
 module.exports = {
-  shrinkContent, fitToPages, splitSentences,
+  shrinkContent, fitToPages, splitSentences, stepRemoveSection,
   estimatePages, countPagesWithLibreOffice, trimParagraphs, findSoffice,
   WORDS_PER_FULL_PAGE, _consts: { PAGE_H, TEXT_W, LINE, CPL },
 };

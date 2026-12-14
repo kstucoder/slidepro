@@ -251,3 +251,39 @@ test("rasm/jadval yonidagi matnda raqam haqiqiysiga moslanadi", () => {
   assert.strictEqual(c[4].text, "1-jadvalda va 2-rasmda farq.");
   assert.match(c[7].text, /таблице 2/);
 });
+
+test("aniq bet: oxirgi chora sifatida chizmasiz kichik bo'lim olib tashlanadi", () => {
+  const { stepRemoveSection } = require("../src/mustaqil/pagefit");
+  const P = (t) => ({ type: "paragraph", text: t });
+  const H = (t) => ({ type: "heading", level: 2, text: t });
+  const chs = [
+    { id: "intro", content: [P("a b c")] },
+    { id: "c1", content: [H("1.1. A"), P("x ".repeat(50)), { type: "formula", omml: "f" }, H("1.2. B"), P("y ".repeat(40)), H("1.3. C"), P("z ".repeat(60))] },
+    { id: "c2", content: [H("2.1. A"), P("x"), H("2.2. B"), P("y"), H("2.3. C"), { type: "chart", values: [1] }, P("z ".repeat(90))] },
+    { id: "conclusion", content: [P("q")] },
+  ];
+  const got = stepRemoveSection(chs);
+  assert.ok(got > 0);
+  assert.equal(chs[1].content.filter((x) => x.type === "heading").length, 2, "c1 dan 1.3 olib tashlandi");
+  assert.equal(chs[2].content.filter((x) => x.type === "heading").length, 3, "chizmali bo'limga tegilmadi");
+  assert.equal(stepRemoveSection(chs), 0, "endi 3 tadan ortiq bo'limli bob yo'q");
+});
+
+test("aniq bet: fitToPages maxOver=0 so'ralgan betning o'ziga tushadi", async () => {
+  const { fitToPages } = require("../src/mustaqil/pagefit");
+  const S = (n) => Array.from({ length: n }, (_, i) => `so'z${i}`).join(" ");
+  const P = (n) => ({ type: "paragraph", text: `Birinchi ${S(n / 3)}. Ikkinchi ${S(n / 3)}. Uchinchi ${S(n / 3)}.` });
+  const chs = [
+    { id: "intro", content: [P(120), P(120), P(120)] },
+    ...[1, 2, 3].map((k) => ({ id: "c" + k, content: [
+      { type: "heading", level: 2, text: `${k}.1. A` }, P(150), P(150), P(150),
+      { type: "heading", level: 2, text: `${k}.2. B` }, P(150), P(150), P(150),
+      { type: "heading", level: 2, text: `${k}.3. C` }, P(150), P(150) ] })),
+    { id: "conclusion", content: [P(120), P(120), P(120)] },
+  ];
+  const words = () => chs.reduce((s, c) => s + c.content.filter((x) => x.type === "paragraph").reduce((a, p) => a + p.text.split(/\s+/).length, 0), 0);
+  const count = async () => 7 + Math.ceil(words() / 400);
+  const r = await fitToPages(chs, { pages: 10, maxOver: 0, count, stepWords: 318, maxSteps: 30 });
+  assert.equal(r.current, 10);
+  assert.ok((await count()) >= 10, "so'ralgandan kam emas");
+});

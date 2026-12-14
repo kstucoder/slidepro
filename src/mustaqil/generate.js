@@ -707,19 +707,20 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   // Bosqichma-bosqich: ortiqcha paragraflar → uzun paragraflarning oxirgi jumlalari →
   // ortiqcha jadval/formula (chizmalarga tegilmaydi). Har qadamdan keyin bet qayta
   // sanaladi; so'ralgandan kam bo'lib qolsa qadam bekor qilinadi.
-  // Natija: so'ralgan bet ≤ hujjat ≤ so'ralgan + 2.
-  const maxPages = pages + 2;
+  // Natija: so'ralgan bet ≤ hujjat ≤ so'ralgan + 1 (foydalanuvchi qoidasi).
+  const maxPages = pages + 1;
   const fullSnapshot = JSON.stringify(chapters);
   const afterShrink = () => { ensureCitations(chapters, refs.length); renumberMedia(chapters); };
   const hasLO = !!findSoffice();
   // Taxminiy hisob odatda haqiqiydan ~1 bet ko'p chiqadi; LibreOffice bo'lmasa
   // pastki chegara bir bet yuqori olinadi (hujjat so'ralgandan kam chiqmasin).
   const estMin = hasLO ? pages : pages + 1;
+  const estMax = estMin + 1;   // taxminiy hisob yaqinlashtiradi, aniq moslashni haqiqiy sanoq qiladi
   let trimmed = false;
-  if (est > maxPages) {
+  if (est > estMax) {
     progress(88, "Hajm so'ralgan betga moslanmoqda...");
     const r = await fitToPages(chapters, {
-      pages: estMin, maxOver: maxPages - estMin, current: est, stepWords: WORDS_PER_FULL_PAGE,
+      pages: estMin, maxOver: estMax - estMin, current: est, stepWords: WORDS_PER_FULL_PAGE,
       count: async () => estimatePages(specOf(), pngCache), after: afterShrink,
     });
     est = r.current;
@@ -748,7 +749,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
       return (await countPagesWithLibreOffice(buf)) || estimatePages(specOf(), pngCache);
     };
     const r = await fitToPages(chapters, {
-      pages, maxOver: 2, current: realPages, stepWords: WORDS_PER_FULL_PAGE, maxSteps: 6,
+      pages, maxOver: 1, current: realPages, stepWords: WORDS_PER_FULL_PAGE, maxSteps: 10,
       count: countReal, after: afterShrink,
     });
     realPages = await countReal();   // oxirgi holat (qadam bekor qilingan bo'lishi mumkin)
