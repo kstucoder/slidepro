@@ -32,7 +32,7 @@ const LABELS = {
       "Надёжные интернет-источники и открытые академические базы.",
     ],
     refsNote: "Список источников рекомендуется уточнить по требованиям.",
-    promptLang: "rus",
+    promptLang: "rus (русский)",
     refsRule: "5-8 ta HAQIQIY, MAVJUD manba APA 7 formatida (asosan rus tilidagi va xalqaro manbalar)",
   },
   en: {
@@ -48,7 +48,7 @@ const LABELS = {
       "Reliable online sources and open academic databases.",
     ],
     refsNote: "It is recommended to refine the reference list as required.",
-    promptLang: "ingliz",
+    promptLang: "ingliz (English)",
     refsRule: "5-8 ta HAQIQIY, MAVJUD manba APA 7 formatida (ingliz tilidagi xalqaro manbalar)",
   },
 };

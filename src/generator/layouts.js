@@ -20,6 +20,15 @@ const W = 13.3, H = 7.5;
 const MX = 0.7; // chap/o'ng tashqi margin
 
 // ---------- yumshoq soya (zamonaviy) ----------
+// Birlik qiymat ichida allaqachon bo'lsa ("92%" + "%"), ikkinchi marta yozilmaydi.
+function unitSuffix(value, unit) {
+  const u = String(unit || "").trim();
+  if (!u) return "";
+  const v = String(value || "").trim().toLowerCase();
+  if (v.endsWith(u.toLowerCase())) return "";
+  return " " + u;
+}
+
 function softShadow() {
   return { type: "outer", color: "000000", blur: 14, offset: 4, angle: 90, opacity: 0.10 };
 }
@@ -476,7 +485,7 @@ function metrics(pres, slide, d, ctx) {
     card(slide, pres, x, sy, cw, sH, t.card);
     txt(slide, [
       { text: s.value || "", options: { fontSize: 40, bold: true, color: col } },
-      { text: s.unit ? " " + s.unit : "", options: { fontSize: 15, bold: true, color: t.mute } },
+      { text: unitSuffix(s.value, s.unit), options: { fontSize: 15, bold: true, color: t.mute } },
     ], { x: x + 0.25, y: sy + 0.25, w: cw - 0.5, h: 0.85, fontFace: FONTS.head, valign: "middle" });
     txt(slide, s.label || "", { x: x + 0.27, y: sy + 1.12, w: cw - 0.5, h: 0.45, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.ink, valign: "top" });
     if (s.sub) txt(slide, s.sub, { x: x + 0.27, y: sy + 1.55, w: cw - 0.5, h: 0.32, fontFace: FONTS.body, fontSize: 12.5, italic: true, color: t.good, valign: "top" });
@@ -540,7 +549,7 @@ function chartLayout(pres, slide, d, ctx) {
       const x = MX + i * (cw + gap);
       slide.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.75, w: cw, h: 1.65, rectRadius: 0.13, fill: { color: cols[i % 4] }, shadow: softShadow() });
       txt(slide, c.value || "", { x: x + 0.1, y: 1.92, w: cw - 0.2, h: 0.8, fontFace: FONTS.head, fontSize: 29, bold: true, color: t.card, align: "center", valign: "middle" });
-      if (c.unit) txt(slide, c.unit, { x: x + 0.1, y: 2.68, w: cw - 0.2, h: 0.32, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: "EEF5F9", align: "center" });
+      if (unitSuffix(c.value, c.unit)) txt(slide, c.unit, { x: x + 0.1, y: 2.68, w: cw - 0.2, h: 0.32, fontFace: FONTS.body, fontSize: 13.5, bold: true, color: "EEF5F9", align: "center" });
       txt(slide, c.label || "", { x: x + 0.1, y: 3.0, w: cw - 0.2, h: 0.34, fontFace: FONTS.body, fontSize: 13, color: "EEF5F9", align: "center" });
     });
     chartY = 3.6;
@@ -748,4 +757,5 @@ function render(pres, slide, data, ctx) {
   fn(pres, slide, data, ctx);
 }
 
-module.exports = { render, LAYOUTS, LAYOUT_NAMES, normalizeChartData };
+module.exports = {
+  unitSuffix, render, LAYOUTS, LAYOUT_NAMES, normalizeChartData };

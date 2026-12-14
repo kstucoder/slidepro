@@ -24,7 +24,8 @@ const { buildDocument, stripBob } = require("./builder");
 const { parseLatex }    = require("./omml");
 const { labelsFor }     = require("./labels");
 const { allocateDrawings, ensureDrawings, ensureCitations, qualityPass, syncHeadingNumbers, flattenIntroConclusion, ensureMainChapters, formatReference, dedupeReferences } = require("./finalize");
-const { estimatePages, countPagesWithLibreOffice, trimParagraphs, WORDS_PER_FULL_PAGE } = require("./pagefit");
+const { estimatePages, countPagesWithLibreOffice, fitToPages, findSoffice, WORDS_PER_FULL_PAGE } = require("./pagefit");
+const langCheck = require("../lang-check");
 
 // ── LLM chaqiruv (anthropic → openai failover) ─────────────
 async function callLLM({ system, user, llm, maxTokens = 6000 }) {
@@ -118,6 +119,82 @@ function renumberMedia(chapters) {
       else if (item.type === "table") item.number = ++tNum;
     });
   });
+  syncMediaRefs(chapters);
+}
+
+// Rasm/jadval yonidagi paragrafda AI yozgan raqam ("1-rasmda", "Рисунок 1", "Table 1")
+// haqiqiy raqamga moslanadi. Paragrafda shu turdagi bitta raqam bo'lsagina o'zgartiriladi.
+const REF_PATTERNS = {
+  fig: [/(\d+)(\s*[-–]\s*rasm)/gi, /(рис(?:унок|унке|унка|унку|\.)?\s*)(\d+)/gi, /((?:figure|fig\.)\s*)(\d+)/gi],
+  tab: [/(\d+)(\s*[-–]\s*jadval)/gi, /(таблиц[аеуыи]?\s*)(\d+)/gi, /(table\s*)(\d+)/gi],
+};
+function fixRefNumber(text, kind, num) {
+  let out = text;
+  REF_PATTERNS[kind].forEach((re, k) => {
+    const found = new Set();
+    String(out).replace(re, (m, a, b) => { found.add(k === 0 ? a : b); return m; });
+    if (found.size !== 1) return;
+    out = out.replace(re, (m, a, b) => (k === 0 ? `${num}${b}` : `${a}${num}`));
+  });
+  return out;
+}
+function syncMediaRefs(chapters) {
+  chapters.forEach(ch => {
+    const c = ch.content || [];
+    c.forEach((item, i) => {
+      const kind = item.type === "table" ? "tab" : (item.type === "chart" || item.type === "diagram") ? "fig" : null;
+      if (!kind || !item.number) return;
+      [c[i - 1], c[i + 1]].forEach(p => {
+        if (p && p.type === "paragraph" && p.text) p.text = fixRefNumber(p.text, kind, item.number);
+      });
+    });
+  });
+}
+
+// Bobdagi tilni tekshiriladigan matnlar (paragraf va sarlavhalar)
+function chapterTexts(ch) {
+  return [ch.title].concat((ch.content || [])
+    .filter(c => c.type === "paragraph" || c.type === "heading")
+    .map(c => c.text)).filter(Boolean);
+}
+function outlineTexts(outline) {
+  const out = [];
+  (outline.chapters || []).forEach(c => {
+    if (c.id !== "intro" && c.id !== "conclusion") out.push(c.title);
+    (c.sections || []).forEach(x => out.push(x && x.title));
+  });
+  return out.filter(Boolean);
+}
+
+// Formula va jadvallar soni hajmga mos: kichik ishda ko'p formula/jadval sahifalarni egallaydi
+function capMedia(outline, pages) {
+  const mains = (outline.chapters || []).filter(c => c.id !== "intro" && c.id !== "conclusion");
+  const fMax = pages <= 12 ? 1 : pages <= 20 ? 2 : 3;
+  const tTotal = pages <= 12 ? 1 : pages <= 20 ? 2 : mains.length;
+  let tables = 0;
+  mains.forEach(c => {
+    const plans = Array.isArray(c.formula_plans) ? c.formula_plans : null;
+    if (plans && plans.length > fMax) c.formula_plans = plans.slice(0, fMax);
+    if (Array.isArray(c.formula_latex) && c.formula_latex.length > fMax) c.formula_latex = c.formula_latex.slice(0, fMax);
+    c.formula_count = Math.min(Number(c.formula_count) || 0, fMax);
+    const t = Math.min(Number(c.table_count) || 0, 1, Math.max(0, tTotal - tables));
+    c.table_count = t; tables += t;
+  });
+}
+
+// Boblar so'z maqsadlari yig'indisi umumiy hajmga teng bo'lsin (AI ko'pincha oshirib yuboradi)
+function scaleWordTargets(outline, total) {
+  const ch = outline.chapters || [];
+  const sum = ch.reduce((s, c) => s + (Number(c.word_target) || 0), 0);
+  if (!sum) {
+    ch.forEach(c => { c.word_target = Math.round(total / Math.max(1, ch.length)); });
+  } else if (Math.abs(sum - total) / total > 0.1) {
+    const k = total / sum;
+    ch.forEach(c => { c.word_target = Math.max(80, Math.round((Number(c.word_target) || total / ch.length) * k)); });
+  }
+  ch.forEach(c => (c.sections || []).forEach(sx => {
+    if (sx && sx.word_target) sx.word_target = Math.max(60, Math.round(sx.word_target * (c.word_target / Math.max(1, (c.sections || []).reduce((a, y) => a + (Number(y && y.word_target) || 0), 0) || c.word_target))));
+  }));
 }
 
 // Media pre-render (formula + grafik parallel)
@@ -190,7 +267,7 @@ async function expandOnce({ chapters, outline, topic, lang, refs, needWords, llm
   try {
     text = await callLLM({
       system: "Sen akademik mustaqil ish yozuvchisi mutaxassissan. FAQAT JSON qaytarasan.",
-      user: `"${outline.meta?.title || topic}" mustaqil ishi hajmi yetmayapti. Quyidagi bo'limlarning har biriga taxminan ${per} so'zdan YANGI paragraflar yoz (har paragraf 100-140 so'z).
+      user: `${langCheck.rule(lang, outline.meta?.title || topic) ? langCheck.rule(lang, outline.meta?.title || topic) + "\n\n" : ""}"${outline.meta?.title || topic}" mustaqil ishi hajmi yetmayapti. Quyidagi bo'limlarning har biriga taxminan ${per} so'zdan YANGI paragraflar yoz (har paragraf 100-140 so'z).
 Til: ${lang}. Akademik, rasmiy uslub. Mavjud fikrlarni takrorlama — yangi misollar, raqamlar, tahlil.
 Xalqaro atamalar (Cloud, IoT, SCADA va h.k.) tarjima qilinmasin.
 ${refs.length ? "Manbaga tayangan jumlada ro'yxat raqami bilan havola qo'y: [n] (1–" + refs.length + ")." : ""}
@@ -259,6 +336,23 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     }
   }
 
+  // Til tekshiruvi (dastur o'zi, bepul): rus/ingliz ishda rejalar o'zbekcha chiqsa — bir marta qayta so'rash
+  if (langCheck.isWrong(outlineTexts(outline), lang)) {
+    console.log("[mustaqil] reja tanlangan tilda emas (" + lang + "), qayta so'ralmoqda...");
+    try {
+      const again = parseOutline(await callLLM({
+        system: outlineSystemPrompt(),
+        user:   langCheck.rule(lang, topic) + "\n\n" + outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
+        llm, maxTokens: 6000,
+      }));
+      const ok = again.chapters && again.chapters.some(c=>c.id==="intro") && again.chapters.some(c=>c.id==="conclusion");
+      if (ok && langCheck.foreign(outlineTexts(again), lang).share < langCheck.foreign(outlineTexts(outline), lang).share) {
+        if (again.meta) again.meta.year = String(new Date().getFullYear());
+        outline = again;
+      }
+    } catch (e) { console.warn("[mustaqil] reja (til) qayta olinmadi:", e.message); }
+  }
+
   // Bir nechta intro/conclusion bo'lsa, ortiqchasini olib tashlash
   let seenI=false, seenC=false;
   outline.chapters = outline.chapters.filter(c=>{
@@ -305,7 +399,12 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
       return `'${c.title}' (${c.chart_type}): [${plans.map(g=>(g.variable||g.title||g)).join(", ")} ]`;
     });
   // Muqova ma'lumotlari — buyurtmadagidek (AI o'zgartirmasin)
-  outline.meta = { ...(outline.meta || {}), title: topic, year: String(new Date().getFullYear()) };
+  // Muqovadagi mavzu: o'zbek tilida — foydalanuvchi yozgani; rus/ingliz tilida — AI tarjimasi
+  // (agar u haqiqatan shu tilda bo'lsa), aks holda foydalanuvchi yozgani.
+  const aiTitle = String((outline.meta && outline.meta.title) || "").trim();
+  const coverTitle = (langCheck.langCode(lang) !== "uz" && aiTitle && !/^<.*>$/.test(aiTitle)
+    && langCheck.detect(aiTitle) && !langCheck.isForeign(aiTitle, lang)) ? aiTitle : topic;
+  outline.meta = { ...(outline.meta || {}), title: coverTitle, year: String(new Date().getFullYear()) };
   if (studentName)  outline.meta.student_name  = studentName;
   if (studentGroup) outline.meta.student_group = studentGroup;
   if (supervisor)   outline.meta.supervisor    = supervisor;
@@ -324,6 +423,9 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   outline.references = dedupeReferences((Array.isArray(outline.references) ? outline.references : [])
     .map(r => formatReference(r).replace(/^\s*\[?\d+[\].)]\s*/, "").trim()));
   const drawPlan = allocateDrawings(outline, pages);
+  capMedia(outline, pages);
+  scaleWordTargets(outline, totalWt);
+  outline.total_words_target = totalWt;
   console.log("[mustaqil] chizmalar rejasi:", drawPlan.target, "ta (grafik", drawPlan.charts + ", blok-sxema", drawPlan.diagrams + ")");
 
   if(fLog.length) console.log("[mustaqil] formulalar:", fLog.join(" | "));
@@ -541,6 +643,30 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     console.log("[mustaqil] validatsiya: takror yo'q ✅");
   }
 
+  // ── TIL: tanlangan tilda yozilmagan boblarni bir marta qayta so'rash ──
+  const wrongLang = chapters.map((ch, i) => i).filter(i => langCheck.isWrong(chapterTexts(chapters[i]), lang));
+  if (wrongLang.length) {
+    console.log("[mustaqil] tanlangan tilda emas:", wrongLang.length, "ta bob — qayta so'ralmoqda");
+    progress(74, "Tarjima tekshirilmoqda...");
+    const again = await Promise.allSettled(wrongLang.map(i => {
+      const { usedFormulas, usedCharts } = buildBanLists(outline, i);
+      return callLLM({
+        system: chapterSystemPrompt(),
+        user: langCheck.rule(lang, outline.meta?.title || topic) + "\n\n" + chapterUserPrompt({
+          chapter: chapters[i], outline, language: lang, sourceContent,
+          chapterIndex: i, totalChapters: outline.chapters.length, usedFormulas, usedCharts,
+        }),
+        llm, maxTokens: 6000,
+      }).then(t => ({ i, content: parseChapter(t).content || [] }));
+    }));
+    again.forEach(r => {
+      if (r.status !== "fulfilled" || !r.value.content.length) return;
+      const { i, content } = r.value;
+      const cand = { ...chapters[i], content };
+      if (langCheck.foreign(chapterTexts(cand), lang).share < langCheck.foreign(chapterTexts(chapters[i]), lang).share) chapters[i] = cand;
+    });
+  }
+
   // ── PASS 3: DASTUR TEKSHIRUVI (AI'siz) ─────────────────────
   progress(78, "Matn, formulalar va chizmalar tekshirilmoqda...");
   const refs = outline.references || [];
@@ -549,7 +675,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     const flat = flattenIntroConclusion(chapters);  // Kirish/Xulosada ichki bo'lim yo'q
     if (flat) qlog(`Kirish/Xulosadan ${flat} ta ichki sarlavha olib tashlandi`);
     const q = qualityPass(chapters, lang, qlog);
-    const figs = ensureDrawings(chapters, pages, qlog);
+    const figs = ensureDrawings(chapters, pages, qlog, lang);
     const cites = ensureCitations(chapters, refs.length);
     syncHeadingNumbers(chapters);
     renumberMedia(chapters);  // formula/rasm/jadval raqamlari butun hujjat bo'ylab
@@ -577,49 +703,56 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     }
   }
 
-  // ── PASS 5: UZUN BO'LSA — dastur o'zi qisqartiradi ────────
-  // Yarim betdan olib tashlab, har qadamda qayta hisoblanadi; so'ralgandan
-  // kam bo'lib qolsa, oxirgi qadam bekor qilinadi.
+  // ── PASS 5: UZUN BO'LSA — dastur o'zi qisqartiradi (AI'siz) ──
+  // Bosqichma-bosqich: ortiqcha paragraflar → uzun paragraflarning oxirgi jumlalari →
+  // ortiqcha jadval/formula (chizmalarga tegilmaydi). Har qadamdan keyin bet qayta
+  // sanaladi; so'ralgandan kam bo'lib qolsa qadam bekor qilinadi.
+  // Natija: so'ralgan bet ≤ hujjat ≤ so'ralgan + 2.
   const maxPages = pages + 2;
-  const fitDown = async (count, current) => {
-    let removedTotal = 0;
-    for (let step = 0; current > maxPages && step < 40; step++) {
-      const snapshot = JSON.stringify(chapters);
-      const removed = trimParagraphs(chapters, Math.round(WORDS_PER_FULL_PAGE / 2));
-      if (!removed) break;
-      // olib tashlangan paragrafda manbaning yagona [n] havolasi bo'lgan bo'lishi mumkin
-      ensureCitations(chapters, refs.length);
-      renumberMedia(chapters);
-      const next = await count();
-      if (next < pages) {               // juda ko'p qisqardi — qaytaramiz
-        const back = JSON.parse(snapshot);
-        chapters.splice(0, chapters.length, ...back);
-        renumberMedia(chapters);
-        break;
-      }
-      removedTotal += removed;
-      current = next;
-    }
-    return { removedTotal, current };
-  };
+  const fullSnapshot = JSON.stringify(chapters);
+  const afterShrink = () => { ensureCitations(chapters, refs.length); renumberMedia(chapters); };
+  const hasLO = !!findSoffice();
+  // Taxminiy hisob odatda haqiqiydan ~1 bet ko'p chiqadi; LibreOffice bo'lmasa
+  // pastki chegara bir bet yuqori olinadi (hujjat so'ralgandan kam chiqmasin).
+  const estMin = hasLO ? pages : pages + 1;
+  let trimmed = false;
   if (est > maxPages) {
-    const r = await fitDown(async () => estimatePages(specOf(), pngCache), est);
+    progress(88, "Hajm so'ralgan betga moslanmoqda...");
+    const r = await fitToPages(chapters, {
+      pages: estMin, maxOver: maxPages - estMin, current: est, stepWords: WORDS_PER_FULL_PAGE,
+      count: async () => estimatePages(specOf(), pngCache), after: afterShrink,
+    });
     est = r.current;
+    trimmed = r.removedTotal > 0;
+    if (trimmed) pngCache = await prerenderMedia(chapters, lang);
     console.log("[mustaqil] qisqartirildi:", r.removedTotal, "so'z, taxminiy bet:", est);
   }
 
-  // ── BUILD (+ LibreOffice bo'lsa aniq bet soni bilan tekshirish) ──
+  // ── BUILD + haqiqiy bet soni (LibreOffice: Word bilan bir xil shrift o'lchamlari) ──
   console.log("[mustaqil] docx...");
   progress(92, "Word fayli yig'ilmoqda...");
   let buf = await buildDocument(specOf(), pngCache);
   let realPages = await countPagesWithLibreOffice(buf);
-  if (realPages && realPages > maxPages) {
-    const r = await fitDown(async () => {
-      buf = await buildDocument(specOf(), pngCache);
-      return (await countPagesWithLibreOffice(buf)) || est;
-    }, realPages);
+  if (realPages && realPages < pages && trimmed) {
+    // taxminiy hisob bo'yicha ko'p qisqardi — asl matnga qaytib, haqiqiy sanoq bilan moslaymiz
+    chapters.splice(0, chapters.length, ...JSON.parse(fullSnapshot));
+    afterShrink();
+    pngCache = await prerenderMedia(chapters, lang);
     buf = await buildDocument(specOf(), pngCache);
-    realPages = (await countPagesWithLibreOffice(buf)) || r.current;
+    realPages = (await countPagesWithLibreOffice(buf)) || realPages;
+  }
+  if (realPages && realPages > maxPages) {
+    const countReal = async () => {
+      pngCache = await prerenderMedia(chapters, lang);
+      buf = await buildDocument(specOf(), pngCache);
+      return (await countPagesWithLibreOffice(buf)) || estimatePages(specOf(), pngCache);
+    };
+    const r = await fitToPages(chapters, {
+      pages, maxOver: 2, current: realPages, stepWords: WORDS_PER_FULL_PAGE, maxSteps: 6,
+      count: countReal, after: afterShrink,
+    });
+    realPages = await countReal();   // oxirgi holat (qadam bekor qilingan bo'lishi mumkin)
+    console.log("[mustaqil] haqiqiy sanoq bilan qisqartirildi:", r.removedTotal, "so'z");
   }
   if (realPages) console.log("[mustaqil] haqiqiy bet (LibreOffice):", realPages);
   const dir  = path.dirname(outFile);
@@ -637,4 +770,4 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   return { outFile, pageCount: realPages || est, requestedPages: pages, title: outline.meta?.title || topic };
 }
 
-module.exports = { generateMustaqilIsh };
+module.exports = { generateMustaqilIsh, _internal: { prerenderMedia, renumberMedia } };

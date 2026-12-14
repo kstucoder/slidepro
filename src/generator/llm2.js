@@ -11,6 +11,7 @@ const {
   slideSystemPrompt, slideUserPrompt, parseSlide,
 } = require("./prompt2");
 const { labels } = require("./i18n");
+const lang = require("../lang-check");
 
 // Bitta so'rov + javobni o'qish; xato yoki buzuq JSON bo'lsa yana bir marta urinadi.
 // Qo'shimcha so'rov faqat xato bo'lgandagina ketadi (xarajat oshmaydi).
@@ -69,8 +70,24 @@ async function generateSpecParallel({ topic, slides, sourceContent, language, st
     user: outlineUserPrompt({ topic, contentSlides, sourceContent, language }),
     provider, cfg, maxTokens: 2000,
   }, parseOutline, 2);
-  const usedProvider = o.provider;
-  const outline = o.value;
+  let usedProvider = o.provider;
+  let outline = o.value;
+
+  // Til tekshiruvi (dastur o'zi, bepul): rus/ingliz taqdimotda sarlavhalar o'zbekcha chiqsa,
+  // rejani faqat bir marta qayta so'raymiz.
+  if (outlineWrongLang(outline, language)) {
+    console.warn("[taqdimot] reja tanlangan tilda emas, qayta so'ralmoqda (" + language + ")");
+    try {
+      const o2 = await callParsed({
+        system: outlineSystemPrompt(),
+        user: lang.rule(language, topic) + "\n\n" + outlineUserPrompt({ topic, contentSlides, sourceContent, language }),
+        provider, cfg, maxTokens: 2000,
+      }, parseOutline, 1);
+      if (!outlineWrongLang(o2.value, language) || lang.foreign(outlineTexts(o2.value), language).share < lang.foreign(outlineTexts(outline), language).share) {
+        outline = o2.value; usedProvider = o2.provider;
+      }
+    } catch (e) { console.warn("[taqdimot] reja qayta so'rovi xato: " + e.message); }
+  }
   let outlineSlides = Array.isArray(outline.slides) ? outline.slides : [];
 
   // Outline aniq songa keltirish (LLM 1-2 ta adashishi mumkin)
@@ -116,8 +133,20 @@ async function generateSpecParallel({ topic, slides, sourceContent, language, st
         system: slideSystemPrompt(),
         user: slideUserPrompt({ slide, outline, topic, language, sourceContent }),
         provider, cfg, maxTokens: 2000,
-      }, parseSlide, 2).then(r => {
-        const parsed = r.value;
+      }, parseSlide, 2).then(async r => {
+        let parsed = r.value;
+        // Slayd matni tanlangan tilda emas bo'lsa, faqat shu slaydni bir marta qayta so'raymiz
+        if (lang.isWrong(lang.stringsOf(parsed), language)) {
+          console.warn("[taqdimot] slayd #" + slide.n + " tanlangan tilda emas, qayta so'ralmoqda");
+          try {
+            const r2 = await callParsed({
+              system: slideSystemPrompt(),
+              user: lang.rule(language, topic) + "\n\n" + slideUserPrompt({ slide, outline, topic, language, sourceContent }),
+              provider, cfg, maxTokens: 2000,
+            }, parseSlide, 1);
+            if (lang.foreign(lang.stringsOf(r2.value), language).share < lang.foreign(lang.stringsOf(parsed), language).share) parsed = r2.value;
+          } catch (e) { console.warn("[taqdimot] slayd qayta so'rovi xato: " + e.message); }
+        }
         cleanPlaceholders(parsed);
         parsed.layout = slide.layout;
         if (!parsed.title) parsed.title = slide.title;
@@ -151,6 +180,15 @@ async function generateSpecParallel({ topic, slides, sourceContent, language, st
   return { spec, usedProvider };
 }
 
+// Reja (outline) dagi tilni tekshiriladigan matnlar
+function outlineTexts(outline) {
+  const sl = Array.isArray(outline && outline.slides) ? outline.slides : [];
+  return [outline && outline.title].concat(sl.map((x) => x && x.title), sl.map((x) => x && x.brief)).filter(Boolean);
+}
+function outlineWrongLang(outline, language) {
+  return lang.isWrong(outlineTexts(outline), language);
+}
+
 // AI slaydni bera olmaganda: bitta bo'sh karta emas, tavsifdan tuzilgan ro'yxat.
 function fallbackSlide(s) {
   if (s.layout === "conclusion") {
@@ -165,4 +203,4 @@ function fallbackSlide(s) {
   };
 }
 
-module.exports = { generateSpecParallel, fallbackSlide };
+module.exports = { generateSpecParallel, fallbackSlide, outlineWrongLang };
