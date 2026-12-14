@@ -4,7 +4,7 @@
 // - Matn qutilarda fit:"shrink" — uzun matn avtomatik kichrayadi, hech qachon chiqib ketmaydi.
 
 const { FONTS } = require("./theme");
-const { fitText, growFontSize, groupFontSize } = require("./textfit");
+const { fitText, growFontSize, groupFontSize, textHeight } = require("./textfit");
 
 // Yozuv o'lchamlari (proyektorda uzoqdan o'qilishi uchun kattalashtirildi).
 // Izoh matnlari bo'sh joyga qarab BASE..MAX oralig'ida kattalashadi.
@@ -365,21 +365,61 @@ function splitList(pres, slide, d, ctx) {
     txtFit(slide, rowText(it), { x: MX + 0.86, y: ry, w: 5.95, h: rowH, fontFace: FONTS.body, fontSize: rfs, color: t.ink, valign: "middle" });
   });
 
+  // O'ng ustun: panel va natija kartasi matn hajmiga qarab joylashadi.
+  // Avval panel balandligi qat'iy (2.35") va satrlar qutisi 1.0" edi — uzun (ayniqsa rus)
+  // satrlar pastdagi izoh ustiga tushardi. Endi har bir bo'lak o'lchanib, ketma-ket qo'yiladi.
+  const px = 8.05, pw = W - MX - px, colTop = 1.75, colBottom = 6.7, colGap = 0.15;
+  const HL_MIN = 1.95;
+  const panelMax = (d.highlight ? colBottom - HL_MIN - colGap : colBottom) - colTop;
+  let panelBottom = colTop - colGap;
   if (d.panel) {
-    const px = 8.05, pw = W - MX - px;
-    card(slide, pres, px, 1.75, pw, 2.35, t.primary, true);
-    if (d.panel.label) txt(slide, d.panel.label, { x: px + 0.32, y: 1.95, w: pw - 0.6, h: 0.4, fontFace: FONTS.body, fontSize: FS.label, bold: true, color: t.onDark });
-    const lines = (d.panel.lines || []).map((l, i, arr) => ({ text: l, options: { bold: true, breakLine: i < arr.length - 1 } }));
-    txt(slide, lines, { x: px + 0.32, y: 2.4, w: pw - 0.6, h: 1.0, fontFace: FONTS.body, fontSize: 18, color: t.card, lineSpacingMultiple: 1.18, valign: "top" });
-    if (d.panel.foot) txt(slide, d.panel.foot, { x: px + 0.32, y: 3.5, w: pw - 0.6, h: 0.5, fontFace: FONTS.body, fontSize: 12.5, italic: true, color: "EAF3F8", valign: "top" });
+    const iw = pw - 0.6, pad = 0.22, gapIn = 0.1;
+    const label = d.panel.label || "";
+    const rawLines = (d.panel.lines || []).map((l) => String(l || "")).filter((l) => l.trim());
+    const foot = d.panel.foot || "";
+    const labelOpts = { fontFace: FONTS.body, fontSize: FS.label, bold: true };
+    const lineOpts = { fontFace: FONTS.body, bold: true, lineSpacingMultiple: 1.12 };
+    const footOpts = { fontFace: FONTS.body, italic: true, lineSpacingMultiple: 1.0 };
+    const labelH = label ? Math.min(0.75, textHeight(label, FS.label, iw, labelOpts)) : 0;
+    const footFs = 11.5;
+    const linesText = rawLines.join("\n");
+    const oneFootLine = footFs * 1.2 / 72;
+    let footH = foot ? Math.min(0.9, textHeight(foot, footFs, iw, footOpts)) : 0;
+    const fixedOf = (fh) => pad * 2 + (label ? labelH + gapIn : 0) + (foot ? fh + gapIn : 0);
+    // Joy tor bo'lsa izoh (eng kam muhim qism) 2 qatorga qisqaradi — asosiy satrlar kattaroq qoladi
+    if (foot && footH > oneFootLine * 2 + 0.01 && textHeight(linesText, 14, iw, lineOpts) > panelMax - fixedOf(footH)) footH = oneFootLine * 2;
+    const fixedH = fixedOf(footH);
+    const linesMax = Math.max(0.5, panelMax - fixedH);
+    // Satrlar uchun sig'adigan eng katta shrift (18 → 13)
+    let lfs = 18;
+    while (lfs > 12.5 && textHeight(linesText, lfs, iw, lineOpts) > linesMax) lfs -= 0.5;
+    const linesH = rawLines.length ? Math.min(linesMax, textHeight(linesText, lfs, iw, lineOpts)) : 0;
+    const ph = Math.min(panelMax, Math.max(2.0, fixedH + linesH));
+    card(slide, pres, px, colTop, pw, ph, t.primary, true);
+    let cy = colTop + pad;
+    if (label) { txt(slide, label, { x: px + 0.3, y: cy, w: iw, h: labelH, fontFace: FONTS.body, fontSize: FS.label, bold: true, color: t.onDark, valign: "top" }); cy += labelH + gapIn; }
+    if (rawLines.length) {
+      const runs = rawLines.map((l, i, arr) => ({ text: l, options: { bold: true, breakLine: i < arr.length - 1 } }));
+      txt(slide, runs, { x: px + 0.3, y: cy, w: iw, h: linesH, fontFace: FONTS.body, fontSize: lfs, color: t.card, lineSpacingMultiple: 1.12, valign: "top" });
+      cy += linesH + gapIn;
+    }
+    if (foot) txt(slide, foot, { x: px + 0.3, y: cy, w: iw, h: footH + 0.02, fontFace: FONTS.body, fontSize: footFs, italic: true, color: "EAF3F8", valign: "top" });
+    panelBottom = colTop + ph;
   }
   if (d.highlight) {
-    const px = 8.05, pw = W - MX - px;
-    card(slide, pres, px, 4.25, pw, 2.45, t.goodTint);
-    slide.addImage({ path: ctx.icon(d.highlight.icon || "up", t.good), x: px + 0.32, y: 4.5, w: 0.5, h: 0.5 });
-    txt(slide, d.highlight.label || "", { x: px + 0.95, y: 4.52, w: pw - 1.2, h: 0.45, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.good, valign: "middle" });
-    txt(slide, d.highlight.value || "", { x: px + 0.32, y: 5.1, w: pw - 0.6, h: 0.9, fontFace: FONTS.head, fontSize: 38, bold: true, color: t.ink, align: "center", valign: "middle" });
-    if (d.highlight.desc) txt(slide, d.highlight.desc, { x: px + 0.32, y: 6.0, w: pw - 0.6, h: 0.6, fontFace: FONTS.body, fontSize: 13, color: t.mute, align: "center", lineSpacingMultiple: 1.05, valign: "top" });
+    const hy = d.panel ? panelBottom + colGap : colTop;
+    const hh = colBottom - hy;
+    card(slide, pres, px, hy, pw, hh, t.goodTint);
+    slide.addImage({ path: ctx.icon(d.highlight.icon || "up", t.good), x: px + 0.32, y: hy + 0.25, w: 0.5, h: 0.5 });
+    txt(slide, d.highlight.label || "", { x: px + 0.95, y: hy + 0.27, w: pw - 1.2, h: 0.45, fontFace: FONTS.body, fontSize: 14.5, bold: true, color: t.good, valign: "middle" });
+    const descOpts = { fontFace: FONTS.body, lineSpacingMultiple: 1.05 };
+    const vy = hy + 0.8, VMIN = 0.55, padB = 0.15;
+    // Izoh: kerakli balandlik, lekin qiymat (masalan "+18%") uchun kamida VMIN qoladi
+    const descRoom = Math.max(0, hh - 0.8 - VMIN - padB - 0.05);
+    const descH = d.highlight.desc ? Math.min(descRoom, textHeight(d.highlight.desc, 13, pw - 0.6, descOpts) + 0.05) : 0;
+    const vh = hh - 0.8 - padB - (descH ? descH + 0.05 : 0);
+    txt(slide, d.highlight.value || "", { x: px + 0.32, y: vy, w: pw - 0.6, h: vh, fontFace: FONTS.head, fontSize: Math.min(38, Math.max(22, vh * 48)), bold: true, color: t.ink, align: "center", valign: "middle" });
+    if (descH > 0.15) txt(slide, d.highlight.desc, { x: px + 0.32, y: hy + hh - descH - padB, w: pw - 0.6, h: descH, fontFace: FONTS.body, fontSize: 13, color: t.mute, align: "center", lineSpacingMultiple: 1.05, valign: "top" });
   }
 }
 

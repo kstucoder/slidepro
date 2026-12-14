@@ -4,42 +4,40 @@
 // shrift o'lchamini oldindan o'zimiz hisoblab, qutiga sig'adigan qilib beramiz.
 // Eng kichik o'lchamda ham sig'masa — matn so'z chegarasida qisqartirilib "…" qo'yiladi.
 
-// O'rtacha belgi kengligi (shrift o'lchamiga nisbatan). Calibri/Carlito va
-// Cambria/Caladea uchun biroz zaxira bilan olingan.
-const CHAR_W = { body: 0.5, head: 0.56 };
-const BOLD_K = 1.07;
+// Harflar kengligi endi shriftning haqiqiy o'lchovlaridan olinadi (fontmetrics.js):
+// kirill va katta harflar keng, shuning uchun eski "0.5 em" taxmini rus/o'zbek
+// matnlarida qatorlar sonini kam ko'rsatib, matn qutidan chiqib ketardi.
+const { textWidthEm } = require("./fontmetrics");
 const LINE_K = 1.2; // qator balandligi = shrift * 1.2 * lineSpacingMultiple
+const WIDTH_SAFETY = 0.975; // PowerPoint/LibreOffice'ning ichki yaxlitlashi uchun zaxira
 
-function charWidthPt(fontSize, opts) {
-  const head = /cambria|georgia|times|serif/i.test(String(opts.fontFace || ""));
-  let w = fontSize * (head ? CHAR_W.head : CHAR_W.body);
-  if (opts.bold) w *= BOLD_K;
-  if (opts.charSpacing) w += opts.charSpacing; // charSpacing pt da
+function wordWidthPt(word, fontSize, opts) {
+  let w = textWidthEm(word, opts) / 1000 * fontSize;
+  if (opts.charSpacing) w += opts.charSpacing * [...word].length; // charSpacing pt da
   return w;
 }
 
 // Matn nechta qatorga bo'linishini so'zma-so'z hisoblash (greedy wrap).
 // Juda uzun so'z ham bir necha qatorga bo'linadi (PowerPoint shunday qiladi).
 function countLines(text, fontSize, widthPt, opts) {
-  const cw = charWidthPt(fontSize, opts);
-  const maxChars = Math.max(1, Math.floor(widthPt / cw));
+  const maxW = Math.max(1, widthPt * WIDTH_SAFETY);
+  const spaceW = wordWidthPt(" ", fontSize, opts);
   let lines = 0;
   for (const para of String(text).split("\n")) {
     const words = para.split(/\s+/).filter(Boolean);
-    if (!words.length) { lines++; continue; }
-    let cur = 0;
     lines++;
-    for (const w of words) {
-      const len = w.length;
-      if (cur === 0) {
-        if (len > maxChars) { lines += Math.ceil(len / maxChars) - 1; cur = len % maxChars || maxChars; }
-        else cur = len;
-      } else if (cur + 1 + len <= maxChars) {
-        cur += 1 + len;
-      } else {
-        lines++;
-        if (len > maxChars) { lines += Math.ceil(len / maxChars) - 1; cur = len % maxChars || maxChars; }
-        else cur = len;
+    let cur = 0;
+    for (const word of words) {
+      const ww = wordWidthPt(word, fontSize, opts);
+      if (cur > 0 && cur + spaceW + ww <= maxW) { cur += spaceW + ww; continue; }
+      if (cur > 0) lines++;
+      if (ww <= maxW) { cur = ww; continue; }
+      // So'z qatorga sig'maydi: harfma-harf bo'linadi
+      cur = 0;
+      for (const ch of word) {
+        const cw = wordWidthPt(ch, fontSize, opts);
+        if (cur > 0 && cur + cw > maxW) { lines++; cur = 0; }
+        cur += cw;
       }
     }
   }
@@ -47,8 +45,8 @@ function countLines(text, fontSize, widthPt, opts) {
 }
 
 function longestWordFits(text, fontSize, widthPt, opts) {
-  const longest = String(text).split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
-  return longest * charWidthPt(fontSize, opts) <= widthPt;
+  const maxW = widthPt * WIDTH_SAFETY;
+  return String(text).split(/\s+/).every((w) => !w || wordWidthPt(w, fontSize, opts) <= maxW);
 }
 
 function fits(text, fontSize, box, opts) {
@@ -81,6 +79,41 @@ function truncateToFit(text, size, box, opts) {
   return best || "…";
 }
 
+// Runlar massivini so'z chegarasida qisqartirish: birinchi N so'z qoladi, oxiriga "…".
+function runsText(runs) {
+  return runs.map(r => String(r.text || "") + (r.options && r.options.breakLine ? "\n" : "")).join("");
+}
+function keepWords(content, n) {
+  const out = [];
+  let left = n;
+  for (const r of content) {
+    if (left <= 0) break;
+    const parts = String(r.text || "").split(/(\s+)/);
+    const words = parts.filter((p) => p && !/^\s+$/.test(p)).length;
+    if (words <= left) { out.push(r); left -= words; continue; }
+    let seen = 0, cut = 0;
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i] && !/^\s+$/.test(parts[i])) { seen++; if (seen === left) { cut = i + 1; break; } }
+    }
+    out.push({ text: parts.slice(0, cut).join(""), options: Object.assign({}, r.options || {}, { breakLine: false }) });
+    left = 0;
+  }
+  if (!out.length) return [{ text: "…", options: Object.assign({}, (content[0] && content[0].options) || {}, { breakLine: false }) }];
+  const last = out[out.length - 1];
+  out[out.length - 1] = { text: String(last.text || "").replace(/[\s,;:.–-]+$/, "") + "…", options: Object.assign({}, last.options || {}, { breakLine: false }) };
+  return out;
+}
+function truncateRuns(content, box, opts) {
+  const total = runsText(content).split(/\s+/).filter(Boolean).length;
+  let lo = 1, hi = total, best = keepWords(content, 1);
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const cand = keepWords(content, mid);
+    if (fits(runsText(cand), opts.fontSize, box, opts)) { best = cand; lo = mid + 1; } else hi = mid - 1;
+  }
+  return best;
+}
+
 // Asosiy funksiya: matn (string yoki pptxgenjs runlar massivi) va opts'ni olib,
 // sig'adigan fontSize bilan (kerak bo'lsa qisqartirilgan matn bilan) qaytaradi.
 function fitText(content, opts) {
@@ -104,10 +137,14 @@ function fitText(content, opts) {
     if (!joined.trim()) return { content, opts };
     const anyBold = opts.bold || content.some(r => r.options && r.options.bold);
     const probe = Object.assign({}, opts, { fontSize: maxRun, bold: anyBold });
-    const { size } = fitFontSize(joined, box, probe);
+    const { size, ok } = fitFontSize(joined, box, probe);
     const k = size / maxRun;
-    if (k >= 0.999) return { content, opts };
-    const scaled = content.map(r => {
+    let runs = content;
+    // Eng kichik o'lchamda ham sig'masa — oxiridan so'z chegarasida qisqartiramiz
+    // (avval runlar qisqartirilmasdi va matn qutidan chiqib, pastdagi matnga tushardi).
+    if (!ok) runs = truncateRuns(content, box, Object.assign({}, probe, { fontSize: size }));
+    if (k >= 0.999 && runs === content) return { content, opts };
+    const scaled = runs.map(r => {
       const o = Object.assign({}, r.options || {});
       if (o.fontSize) o.fontSize = Math.round(o.fontSize * k * 2) / 2;
       return { text: r.text, options: o };
@@ -151,4 +188,11 @@ function groupFontSize(list, opts, base, max) {
   return any ? Math.max(size, base - 1.5) : base;
 }
 
-module.exports = { fitText, fitFontSize, countLines, fits, growFontSize, groupFontSize };
+// Matnning quti kengligida egallaydigan balandligi (dyuym).
+function textHeight(text, fontSize, wIn, opts) {
+  const o = opts || {};
+  const lines = countLines(String(text || ""), fontSize, wIn * 72, o);
+  return lines * fontSize * LINE_K * (o.lineSpacingMultiple || 1) / 72;
+}
+
+module.exports = { textHeight, fitText, fitFontSize, countLines, fits, growFontSize, groupFontSize };
