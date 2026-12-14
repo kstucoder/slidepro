@@ -1,5 +1,6 @@
 // src/generator/llm.js
-const { labels } = require("./i18n");
+const { detect, isForeign } = require("../lang-check");
+const { labels, langCode } = require("./i18n");
 // LLM orkestratori: admin sozlamasiga ko'ra provayderni tanlaydi.
 //   provider = "anthropic" | "openai" | "both"
 // "both" — avval Anthropic, agar xato/bo'sh bo'lsa avtomatik OpenAI'ga o'tadi (failover).
@@ -29,6 +30,15 @@ async function callOne(name, prompts, cfg) {
   return spec;
 }
 
+// Titul nomi: o'zbek tilida foydalanuvchi yozgan mavzu o'zi; rus/ingliz tilida AI tarjima qilgan nom
+// (agar u haqiqatan shu tilda bo'lsa), aks holda mavzu.
+function titleFor(spec, topic, language) {
+  const code = langCode(language);
+  const t = String((spec && spec.title) || "").trim();
+  if (code !== "uz" && t && !isForeign(t, language) && detect(t)) return t;
+  return topic || t || (code === "ru" ? "Презентация" : code === "en" ? "Presentation" : "Taqdimot");
+}
+
 // STRUKTURA KAFOLATI: titul(1) + reja(2) + ... + xulosa + adabiyotlar(oxirgi).
 // AI biror qismni unutsa ham, bu funksiya uni joyiga qo'yadi yoki yaratadi.
 function ensureStructure(spec, topic, language) {
@@ -38,7 +48,7 @@ function ensureStructure(spec, topic, language) {
   // 1) TITUL — birinchi bo'lsin
   let ti = slides.findIndex((s) => s.layout === "title");
   if (ti > 0) slides.unshift(slides.splice(ti, 1)[0]);
-  else if (ti === -1) slides.unshift({ layout: "title", title: topic || "Taqdimot", meta: [] });
+  else if (ti === -1) slides.unshift({ layout: "title", title: titleFor(spec, topic, language), meta: [] });
   slides[0].kicker = slides[0].kicker || L.kicker;
 
   // 2) ADABIYOTLAR — oxirgi bo'lsin

@@ -43,7 +43,7 @@ async function buildPresentation(spec, outFile) {
 
   const pres = new pptxgen();
   pres.layout = "LAYOUT_WIDE";
-  pres.author = "Taqdimot Bot";
+  pres.author = "Sessiya Yordamchi";
   pres.title = (spec.slides && spec.slides[0] && spec.slides[0].title) || "Taqdimot";
 
   const ctx = makeCtx(t);

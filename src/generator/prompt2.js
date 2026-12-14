@@ -5,6 +5,7 @@
 // Bu aniq slayd sonini VA har slaydda to'liq sifatli kontentni kafolatlaydi.
 
 const { LAYOUT_NAMES } = require("./layouts");
+const { rule: langRule, langCode: lc } = require("../lang-check");
 const { labels } = require("./i18n");
 
 // ===================== MANBA MATNI (AI'siz tanlash) =====================
@@ -81,7 +82,11 @@ function outlineUserPrompt({ topic, contentSlides, sourceContent, language }) {
     ? `\n\nFoydalanuvchi MANBA MATNI berdi — slaydlar shunga asoslansin:\n---\n${sourceOverview(sourceContent, 5000)}\n---`
     : "";
 
-  return `"${topic}" mavzusida professional taqdimot uchun tuzilma (reja) yarat.
+  const strict = langRule(language, topic);
+  const titleRule = lc(language) === "uz"
+    ? "taqdimot nomi (mavzu asosida, qisqa)"
+    : "mavzuning " + L.promptLang + " tiliga tarjimasi (qisqa)";
+  return `${strict ? strict + "\n\n" : ""}"${topic}" mavzusida professional taqdimot uchun tuzilma (reja) yarat.
 
 Kerak: AYNAN ${contentSlides} ta mazmunli slayd.
 Til: ${L.promptLang} — taqdimot nomi, barcha sarlavhalar va tavsiflar shu tilda bo'lsin.
@@ -101,7 +106,7 @@ Mavjud layout turlari (har biri turli vizual struktura):
 
 Quyidagi JSON qaytar:
 {
-  "title": "taqdimot nomi (mavzu asosida, qisqa)",
+  "title": "${titleRule}",
   "palette": "ocean",
   "slides": [
     { "n": 1, "title": "slayd sarlavhasi", "layout": "stat-callout", "brief": "bu slaydda nima ko'rsatiladi (1-2 jumla)" },
@@ -120,7 +125,7 @@ QOIDALAR:
 - Mantiqiy ketma-ketlik: muammo/dolzarblik → tahlil → yechim → natija → xulosa
 - Har slayd alohida g'oyani yoritadi, takrorlanmasin
 - palette: ocean/forest/terracotta/berry/charcoal/teal dan biri (mavzuga mos)
-- references: ${L.refsRule}
+- references: ${L.refsRule}${strict ? "\n- title, slides[].title va slides[].brief FAQAT " + L.promptLang + " tilida (o'zbekcha so'z qolmasin)" : ""}
 - Faqat JSON qaytar`;
 }
 
@@ -150,7 +155,7 @@ function layoutSchema(layout) {
     "layers": `{"layout":"layers","title":"<slayd sarlavhasi>","icon":"layers","intro":"<kirish 1 jumla>","items":[{"num":"3","icon":"cloud","title":"<yuqori qatlam nomi>","desc":"<tavsif>"},{"num":"2","icon":"server","title":"<o'rta qatlam nomi>","desc":"<tavsif>"},{"num":"1","icon":"database","title":"<pastki qatlam nomi>","desc":"<tavsif>"}]}`,
     "split-list": `{"layout":"split-list","title":"<slayd sarlavhasi>","icon":"list","intro":"<kirish 1 jumla>","listTitle":"<ro'yxat sarlavhasi>","items":[{"text":"<band 1>"},{"text":"<band 2>"},{"text":"<band 3>"},{"text":"<band 4>"},{"text":"<band 5>"}],"panel":{"label":"<panel sarlavhasi>","lines":["<satr 1>","<satr 2>"],"foot":"<izoh>"},"highlight":{"icon":"up","label":"<natija nomi>","value":"<masalan +42%>","desc":"<izoh>"}}`,
     "dual-column": `{"layout":"dual-column","title":"<slayd sarlavhasi>","icon":"users","leftTitle":"<chap ustun sarlavhasi>","left":[{"icon":"check","title":"<element 1>","desc":"<tavsif>"},{"icon":"bolt","title":"<element 2>","desc":"<tavsif>"},{"icon":"star","title":"<element 3>","desc":"<tavsif>"}],"rightTitle":"<o'ng ustun sarlavhasi>","right":[{"title":"<element 1>","desc":"<tavsif>","color":"bad"},{"title":"<element 2>","desc":"<tavsif>","color":"accent"},{"title":"<element 3>","desc":"<tavsif>","color":"secondary"}],"strip":[{"value":"<son>","label":"<nomi>"},{"value":"<son>","label":"<nomi>"}]}`,
-    "metrics": `{"layout":"metrics","title":"<slayd sarlavhasi>","icon":"gauge","intro":"<kirish 1 jumla>","stats":[{"value":"<son>","unit":"%","label":"<ko'rsatkich nomi>","sub":"<izoh>"},{"value":"<son>","unit":"x","label":"<ko'rsatkich nomi>","sub":"<izoh>"},{"value":"<son>","unit":"kun","label":"<ko'rsatkich nomi>","sub":"<izoh>"},{"value":"<son>","unit":"","label":"<ko'rsatkich nomi>","sub":"<izoh>"}],"stagesTitle":"<bosqichlar sarlavhasi>","stages":[{"title":"<1-bosqich>","desc":"<tavsif>"},{"title":"<2-bosqich>","desc":"<tavsif>"},{"title":"<3-bosqich>","desc":"<tavsif>"}]}`,
+    "metrics": `{"layout":"metrics","title":"<slayd sarlavhasi>","icon":"gauge","intro":"<kirish 1 jumla>","stats":[{"value":"<son>","unit":"%","label":"<ko'rsatkich nomi>","sub":"<izoh>"},{"value":"<son>","unit":"x","label":"<ko'rsatkich nomi>","sub":"<izoh>"},{"value":"<son>","unit":"<birlik>","label":"<ko'rsatkich nomi>","sub":"<izoh>"},{"value":"<son>","unit":"","label":"<ko'rsatkich nomi>","sub":"<izoh>"}],"stagesTitle":"<bosqichlar sarlavhasi>","stages":[{"title":"<1-bosqich>","desc":"<tavsif>"},{"title":"<2-bosqich>","desc":"<tavsif>"},{"title":"<3-bosqich>","desc":"<tavsif>"}]}`,
     "chart": `{"layout":"chart","title":"<slayd sarlavhasi>","icon":"chart","cards":[{"value":"<son>","unit":"<birlik>","label":"<ko'rsatkich nomi>"},{"value":"<son>","unit":"<birlik>","label":"<ko'rsatkich nomi>"},{"value":"<son>","unit":"<birlik>","label":"<ko'rsatkich nomi>"},{"value":"<son>","unit":"<birlik>","label":"<ko'rsatkich nomi>"}],"chart":{"title":"<diagramma nomi>","type":"bar","seriesName":"<ko'rsatkich>","labels":["<kat1>","<kat2>","<kat3>","<kat4>","<kat5>"],"values":[42,68,55,80,95]},"panels":[{"label":"<panel sarlavhasi>","lines":["<qisqa xulosa 4-6 so'z>"]},{"label":"<panel sarlavhasi>","lines":["<qisqa xulosa 4-6 so'z>"]}]}`,
     "conclusion": `{"layout":"conclusion","title":"XULOSA","summary":"<mavzu bo'yicha 60-80 so'zlik umumiy xulosa — yaxlit paragraf matni, butun sahifani to'ldirsin>","points":[{"icon":"check","text":"<1-asosiy natija (qisqa jumla)>"},{"icon":"star","text":"<2-asosiy natija>"},{"icon":"rocket","text":"<3-asosiy natija>"},{"icon":"layers","text":"<4-asosiy natija>"}]}`,
   };
@@ -163,7 +168,8 @@ function slideUserPrompt({ slide, outline, topic, language, sourceContent }) {
   const srcNote = src
     ? `\nFoydalanuvchi bergan MANBA MATNIDAN shu slaydga tegishli parchalar — faktlar, raqamlar va atamalarni SHU YERDAN ol, o'zingdan to'qima:\n---\n${src}\n---\n`
     : "";
-  return `"${topic}" taqdimoti uchun BITTA slayd kontentini to'liq yarat.
+  const strict = langRule(language, topic);
+  return `${strict ? strict + "\n\n" : ""}"${topic}" taqdimoti uchun BITTA slayd kontentini to'liq yarat.
 
 Slayd: "${slide.title}" (${slide.n}-slayd)
 Layout: ${slide.layout}
@@ -180,7 +186,7 @@ QOIDALAR:
 - title: "${slide.title}" ni ishlat
 - icon: faqat shu ro'yxatdan — check, bolt, star, shield, cogs, chart, target, users, globe, leaf, cloud, server, database, search, tools, lightbulb, up, warning, rocket, gauge, book, list, layers
 - Raqamlar/statistika realistik va mavzuga mos bo'lsin
-- "value" maydonlariga FAQAT qisqa son yoz (masalan "73%", "2,5", "300+"), so'z yozma — izohni "label"/"desc" ga yoz
+- "value" maydonlariga FAQAT qisqa son yoz (masalan "73%", "2,5", "300+"), so'z yozma — izohni "label"/"desc" ga yoz; alohida "unit" maydoni bo'lsa, birlikni value ichida takrorlama
 - Tavsiflar (desc) 12-25 so'z, qisqa va aniq
 - LaTeX yoki pastki chiziq (_) ISHLATMA
 - Faqat JSON qaytar`;
