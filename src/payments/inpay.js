@@ -3,7 +3,7 @@
 // Hujjat: https://inpay.uz/api/v2/
 //
 // Oqim: createPayment (POST /payments/) → foydalanuvchi checkout_url da to'laydi →
-//   1) asosiy yo'l: pollPending() GET /payments/{id} bilan holatni o'zi so'raydi
+//   1) asosiy yo'l: pollPending() GET /payments/?id={id} bilan holatni o'zi so'raydi
 //      (Railway servisi tashqi domensiz ham ishlaydi);
 //   2) ixtiyoriy: PUBLIC_URL va INPAY_WEBHOOK_SECRET berilsa, inPAY imzolangan
 //      payment.succeeded webhook'ini /payments/inpay ga yuboradi.
@@ -129,7 +129,7 @@ async function createPayment(order, { returnUrl } = {}) {
 }
 
 async function getPayment(id) {
-  return apiRequest("GET", "/payments/" + encodeURIComponent(id));
+  return apiRequest("GET", "/payments/?id=" + encodeURIComponent(id)); // hujjat: GET /api/v2/payments/?id=...
 }
 
 // ── Imzo ───────────────────────────────────────────────────
