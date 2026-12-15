@@ -13,7 +13,7 @@
 
 const crypto = require("crypto");
 const { config } = require("../config");
-const { getOrder, updateOrder, findOrderByProviderTx, listOrdersByStatuses } = require("../db");
+const { getOrder, updateOrder, findOrderByProviderTx, listOrdersByStatuses, getSetting } = require("../db");
 const fulfill = require("./fulfill");
 
 const API_BASE = "https://inpay.uz/api/v2";
@@ -42,26 +42,87 @@ async function apiRequest(method, path, body, extraHeaders = {}) {
     const json = await res.json().catch(() => null);
     if (!res.ok || !json || json.success === false) {
       const msg = json && json.error ? `${json.error.code || res.status}: ${json.error.message || ""}` : `HTTP ${res.status}`;
-      throw new Error("inPAY: " + msg);
+      const err = new Error("inPAY: " + msg);
+      err.code = (json && json.error && json.error.code) || null;
+      err.status = res.status;
+      throw err;
     }
     return json.data;
   } finally { clearTimeout(timer); }
 }
+
+// ── Fiskal chek (MXIK) ─────────────────────────────────────
+// 20.12.2026 00:00 dan inPAY har to'lov so'rovida fiscal_items talab qiladi (aks holda 400 fiscal_items_required).
+// Bizda har buyurtma — bitta xizmat: bitta pozitsiya, qty 1, price = amount (yig'indi amount ga teng bo'lishi shart).
+const FISCAL_TITLE = { taqdimot: "Taqdimot", mustaqil: "Mustaqil ish" };
+const FISCAL_BRAND = "Sessiya Yordamchi";
+const VAT_ALLOWED = [0, 12];
+
+function fiscalSettings() {
+  const f = (config.inpay && config.inpay.fiscal) || {};
+  const pick = (key, def) => {
+    const v = String((getSetting && getSetting(key, "")) || "").trim();
+    return v || String(def == null ? "" : def).trim();
+  };
+  return {
+    mxik: pick("inpay_mxik", f.mxik),
+    packageCode: pick("inpay_package_code", f.packageCode),
+    vatPercent: Number(pick("inpay_vat_percent", f.vatPercent)),
+  };
+}
+
+// Xato bo'lsa matn qaytaradi (null — hammasi joyida)
+function validateFiscal(fs) {
+  if (!/^\d{17}$/.test(String(fs.mxik || ""))) return "MXIK kodi 17 xonali raqam bo'lishi kerak";
+  if (!/^\d{1,20}$/.test(String(fs.packageCode || ""))) return "qadoq kodi (package_code) raqam bo'lishi kerak";
+  if (!VAT_ALLOWED.includes(fs.vatPercent)) return "QQS 0 yoki 12 bo'lishi kerak";
+  return null;
+}
+
+function buildFiscalItems(order, amount, fs = fiscalSettings()) {
+  const kind = FISCAL_TITLE[order.work_type] || FISCAL_TITLE.taqdimot;
+  return [{
+    title: FISCAL_BRAND + ": " + kind,
+    mxik: fs.mxik,
+    package_code: fs.packageCode,
+    qty: 1,
+    price: amount,
+    vat_percent: fs.vatPercent,
+  }];
+}
+
+function isFiscalError(e) { return !!(e && e.code && /^fiscal_/i.test(String(e.code))); }
 
 // To'lov yaratish → { id, checkoutUrl }. inPAY to'lov id'si buyurtmaning provider_tx ustuniga yoziladi.
 async function createPayment(order, { returnUrl } = {}) {
   if (!isConfigured()) throw new Error("inPAY sozlanmagan");
   const amount = Math.round(Number(order.amount));
   if (!(amount >= MIN_AMOUNT)) throw new Error("inPAY: summa " + MIN_AMOUNT + " dan kam");
+  const fs = fiscalSettings();
+  const bad = validateFiscal(fs);
+  if (bad) {
+    const err = new Error("inPAY: fiskal sozlama xato — " + bad + ". Admin: 💳 To'lov → 🧾 MXIK");
+    err.code = "fiscal_settings_invalid";
+    throw err;
+  }
   const body = {
     amount, currency: "UZS",
     description: "Buyurtma #" + order.id,
     metadata: { order_id: String(order.id) },
+    fiscal_items: buildFiscalItems(order, amount, fs),
   };
   if (returnUrl) body.return_url = returnUrl;
   // Webhook faqat sir sozlangan bo'lsa so'raladi; aks holda holat so'rash ishlaydi
   if (config.publicUrl && config.inpay.webhookSecret) body.webhook_url = config.publicUrl.replace(/\/+$/, "") + "/payments/inpay";
-  const data = await apiRequest("POST", "/payments/", body, { "Idempotency-Key": "order-" + order.id });
+  let data;
+  try {
+    data = await apiRequest("POST", "/payments/", body, { "Idempotency-Key": "order-" + order.id });
+  } catch (e) {
+    // MXIK / fiskal chek xatosi: to'lov yaratilmaydi — admin nima qilishni bilishi uchun aniq matn
+    if (isFiscalError(e)) e.message += " — MXIK/qadoq kodini tekshiring (💳 To'lov → 🧾 MXIK, tasnif.soliq.uz)";
+    throw e;
+  }
+  if (data && data.fiscal && data.fiscal.notice) console.warn("[inpay] fiskal ogohlantirish:", String(data.fiscal.notice).slice(0, 300));
   if (!data || !data.id || !data.checkout_url) throw new Error("inPAY: checkout_url qaytmadi");
   updateOrder(order.id, { payment_method: "inpay", provider_tx: String(data.id) });
   return { id: String(data.id), checkoutUrl: data.checkout_url };
@@ -169,5 +230,5 @@ function startPolling(everyMs = 5_000) {
 }
 
 module.exports = {
-  MIN_AMOUNT, isConfigured, createPayment, getPayment, verifySignature, settle, webhook, pollPending, startPolling, pollIntervalMs,
+  MIN_AMOUNT, isConfigured, createPayment, getPayment, fiscalSettings, validateFiscal, buildFiscalItems, isFiscalError, verifySignature, settle, webhook, pollPending, startPolling, pollIntervalMs,
 };
