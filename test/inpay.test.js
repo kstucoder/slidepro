@@ -7,19 +7,23 @@ const path = require("node:path");
 
 const SECRET = "whsec_test";
 const orders = new Map();
+const settings = new Map();
 const calls = { fulfilled: [], notified: [] };
 
 function stub(rel, exportsObj) {
   const file = require.resolve(path.join(__dirname, "..", "src", rel));
   require.cache[file] = { id: file, filename: file, loaded: true, exports: exportsObj };
 }
-const config = { publicUrl: "", inpay: { secretKey: "sk_test_abc", webhookSecret: SECRET } };
+const config = { publicUrl: "", inpay: { secretKey: "sk_test_abc", webhookSecret: SECRET,
+  fiscal: { mxik: "10305008002000000", packageCode: "1514295", vatPercent: 0 } } };
 stub("config.js", { config });
 stub("db.js", {
   getOrder: (id) => (orders.has(id) ? { ...orders.get(id) } : undefined),
   updateOrder: (id, f) => orders.set(id, { ...orders.get(id), ...f }),
   findOrderByProviderTx: (tx) => [...orders.values()].find((o) => o.provider_tx === tx),
   listOrdersByStatuses: (st) => [...orders.values()].filter((o) => st.includes(o.status)),
+  getSetting: (k, d = null) => (settings.has(k) ? settings.get(k) : d),
+  setSetting: (k, v) => settings.set(k, v),
 });
 stub("payments/fulfill.js", {
   fulfillOrder: async (id) => { calls.fulfilled.push(id); },
@@ -157,4 +161,70 @@ test("createPayment: inPAY xatosi aniq xabar bilan qaytadi", async () => {
   global.fetch = async () => ({ ok: false, status: 401, json: async () => ({ success: false, error: { code: "invalid_api_key", message: "Bad key" } }) });
   try { await assert.rejects(inpay.createPayment({ id: 1000, amount: 5000 }), /invalid_api_key/); }
   finally { global.fetch = orig; }
+});
+
+// ── Fiskal chek (MXIK): 20.12.2026 dan har to'lov so'rovida majburiy ──
+function stubFetch(reply) {
+  const calls = [], old = global.fetch;
+  global.fetch = async (url, opts) => {
+    calls.push({ url, opts, body: opts && opts.body ? JSON.parse(opts.body) : null });
+    const r = typeof reply === "function" ? reply() : reply;
+    return { ok: r.status < 400, status: r.status, json: async () => r.json };
+  };
+  return { calls, restore: () => { global.fetch = old; } };
+}
+const okReply = (id) => ({ status: 200, json: { success: true, data: { id: "pay_new_" + id, checkout_url: "https://inpay.uz/checkout/x" } } });
+
+test("fiskal: createPayment fiscal_items yuboradi, yig'indi amount ga teng, standart MXIK/qadoq/QQS", async () => {
+  const id = newOrder({ amount: 23000, payment_method: null, provider_tx: null, work_type: "mustaqil" });
+  const f = stubFetch(okReply(id));
+  try { await inpay.createPayment(orders.get(id)); } finally { f.restore(); }
+  assert.equal(f.calls.length, 1);
+  const b = f.calls[0].body;
+  assert.equal(b.amount, 23000);
+  assert.deepEqual(b.fiscal_items, [{ title: "Sessiya Yordamchi: Mustaqil ish", mxik: "10305008002000000", package_code: "1514295", qty: 1, price: 23000, vat_percent: 0 }]);
+  assert.equal(b.fiscal_items.reduce((s, x) => s + x.qty * x.price, 0), b.amount);
+  assert.equal(orders.get(id).provider_tx, "pay_new_" + id);
+  assert.ok(!/slidepro/i.test(JSON.stringify(b)));
+});
+
+test("fiskal: admin sozlamasi standart koddan ustun, bo'sh bo'lsa standartga qaytadi", async () => {
+  settings.set("inpay_mxik", "11111111111111111"); settings.set("inpay_package_code", "222"); settings.set("inpay_vat_percent", "12");
+  const id = newOrder({ amount: 5000, payment_method: null, provider_tx: null });
+  const f = stubFetch(okReply(id));
+  try { await inpay.createPayment(orders.get(id)); } finally { f.restore(); settings.clear(); }
+  const it = f.calls[0].body.fiscal_items[0];
+  assert.equal(it.title, "Sessiya Yordamchi: Taqdimot");
+  assert.equal(it.mxik, "11111111111111111"); assert.equal(it.package_code, "222"); assert.equal(it.vat_percent, 12);
+  assert.equal(inpay.fiscalSettings().mxik, "10305008002000000");
+});
+
+test("fiskal: noto'g'ri MXIK sozlamasi — so'rov yuborilmaydi, aniq xato", async () => {
+  settings.set("inpay_mxik", "123");
+  const id = newOrder({ amount: 5000, payment_method: null, provider_tx: null });
+  const f = stubFetch(okReply(id));
+  try {
+    await assert.rejects(inpay.createPayment(orders.get(id)), (e) => e.code === "fiscal_settings_invalid" && /MXIK/.test(e.message));
+  } finally { f.restore(); settings.clear(); }
+  assert.equal(f.calls.length, 0);
+});
+
+test("fiskal: inPAY 400 fiscal_items_required — xato kodi va adminga tushunarli matn", async () => {
+  const id = newOrder({ amount: 5000, payment_method: null, provider_tx: null });
+  const f = stubFetch({ status: 400, json: { success: false, error: { type: "invalid_request_error", code: "fiscal_items_required", message: "MXIK kerak" } } });
+  try {
+    await assert.rejects(inpay.createPayment(orders.get(id)), (e) =>
+      e.code === "fiscal_items_required" && e.status === 400 && inpay.isFiscalError(e) && /fiscal_items_required/.test(e.message) && /MXIK/.test(e.message));
+  } finally { f.restore(); }
+  assert.equal(orders.get(id).provider_tx, null);
+});
+
+test("fiskal: validateFiscal — 17 xonali MXIK, raqamli qadoq kodi, QQS 0 yoki 12", () => {
+  const ok = { mxik: "10305008002000000", packageCode: "1514295", vatPercent: 0 };
+  assert.equal(inpay.validateFiscal(ok), null);
+  assert.ok(inpay.validateFiscal({ ...ok, mxik: "1030500800200000" }));
+  assert.ok(inpay.validateFiscal({ ...ok, packageCode: "" }));
+  assert.ok(inpay.validateFiscal({ ...ok, vatPercent: 15 }));
+  assert.ok(inpay.validateFiscal({ ...ok, vatPercent: NaN }));
+  assert.equal(inpay.validateFiscal({ ...ok, vatPercent: 12 }), null);
 });
