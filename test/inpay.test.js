@@ -228,3 +228,11 @@ test("fiskal: validateFiscal — 17 xonali MXIK, raqamli qadoq kodi, QQS 0 yoki 
   assert.ok(inpay.validateFiscal({ ...ok, vatPercent: NaN }));
   assert.equal(inpay.validateFiscal({ ...ok, vatPercent: 12 }), null);
 });
+
+test("getPayment: hujjatdagi GET /payments/?id=... ko'rinishida so'raydi", async () => {
+  const f = stubFetch({ status: 200, json: { success: true, data: { id: "47907909afd21a28", status: "succeeded" } } });
+  try { await inpay.getPayment("47907909afd21a28"); } finally { f.restore(); }
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].url, "https://inpay.uz/api/v2/payments/?id=47907909afd21a28");
+  assert.equal(f.calls[0].opts.method, "GET");
+});
