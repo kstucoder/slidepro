@@ -58,6 +58,13 @@ const config = {
   inpay: {
     secretKey: process.env.INPAY_SECRET_KEY || "",         // sk_live_... yoki sk_test_...
     webhookSecret: process.env.INPAY_WEBHOOK_SECRET || "", // ixtiyoriy: webhook imzosi uchun
+    // Fiskal chek (MXIK). 20.12.2026 dan har to'lov so'rovida majburiy. Kodlar sir emas;
+    // admin «💳 To'lov → 🧾 MXIK» orqali o'zgartirsa, sozlama shu qiymatlardan ustun turadi.
+    fiscal: {
+      mxik: process.env.INPAY_MXIK || "10305008002000000",       // tasnif.soliq.uz: dasturiy ta'minotdan foydalanish xizmati
+      packageCode: process.env.INPAY_PACKAGE_CODE || "1514295",  // xizmat (so'm), kabinetdagi qadoq kodi
+      vatPercent: intEnv("INPAY_VAT_PERCENT", 0),                // QQSsiz
+    },
   },
 
   // Mustaqil ish uchun alohida LLM provayder

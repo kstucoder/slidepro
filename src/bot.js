@@ -514,7 +514,8 @@ bot.callbackQuery(/^adm:price:(slide|page)$/, async (ctx) => {
 function payText() {
   return "💳 <b>To'lov sozlamalari</b>\n\n"+
     "Karta: <code>"+esc(db.getSetting("card_number")||"—")+"</code> "+esc(db.getSetting("card_holder")||"")+"\n"+
-    "inPAY kaliti: "+(inpay.isConfigured() ? "✅ bor" : "❌ yo'q (Railway Variables'ga INPAY_SECRET_KEY qo'shing)");
+    "inPAY kaliti: "+(inpay.isConfigured() ? "✅ bor" : "❌ yo'q (Railway Variables'ga INPAY_SECRET_KEY qo'shing)")+"\n"+
+    "Chek MXIK: <code>"+esc(inpay.fiscalSettings().mxik)+"</code>"+(inpay.validateFiscal(inpay.fiscalSettings()) ? " ⚠️ xato" : " ✅");
 }
 bot.callbackQuery("adm:pay", async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
@@ -527,8 +528,23 @@ function payInline() {
     .text(m("inpay_enabled")+" inPAY","adm:toggle:inpay_enabled").row()
     .text(m("manual_enabled")+" Karta (chek bilan)","adm:toggle:manual_enabled").row()
     .text("✏️ Karta raqamini o'zgartirish","adm:card").row()
+    .text("🧾 MXIK (inPAY chek kodi)","adm:mxik").row()
     .text("⬅️ Orqaga","adm:back");
 }
+// inPAY fiskal chek kodlari: 20.12.2026 dan har to'lovda yuboriladi (src/payments/inpay.js)
+function mxikText() {
+  const fs = inpay.fiscalSettings(), bad = inpay.validateFiscal(fs);
+  return "🧾 <b>inPAY fiskal chek (MXIK)</b>\n\n"+
+    "MXIK: <code>"+esc(fs.mxik)+"</code>\nQadoq kodi: <code>"+esc(fs.packageCode)+"</code>\nQQS: <b>"+esc(String(fs.vatPercent))+"%</b>\n\n"+
+    (bad ? "⚠️ "+esc(bad)+" — inPAY to'lovlari yaratilmaydi!\n\n" : "")+
+    "Har inPAY to'lovida shu kodlar yuboriladi (inPAY kabineti: Kassalar → MXIK).";
+}
+bot.callbackQuery("adm:mxik", async (ctx) => {
+  if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
+  ctx.session.step = "admin_mxik"; await ctx.answerCallbackQuery();
+  await ctx.reply(mxikText()+"\n\nO'zgartirish uchun yuboring: <code>MXIK qadoq_kodi QQS</code>\nMasalan: <code>10305008002000000 1514295 0</code>",
+    { parse_mode:"HTML", reply_markup: inputCancel() });
+});
 bot.callbackQuery(/^adm:toggle:(manual_enabled|inpay_enabled)$/, async (ctx) => {
   if (!isAdmin(ctx.from.id)) return ctx.answerCallbackQuery();
   const k = ctx.match[1];
@@ -846,6 +862,15 @@ bot.on("message:text", async (ctx) => {
     if (!u) return ctx.reply("Username noto'g'ri. Masalan: <code>@slide_admin</code>", { parse_mode:"HTML", reply_markup: inputCancel() });
     db.setSetting("support_username", u); ctx.session.step = "idle";
     return ctx.reply("✅ Aloqa: @"+esc(u), { parse_mode:"HTML", reply_markup: backToPanel() });
+  }
+  if (step === "admin_mxik" && isAdmin(ctx.from.id)) {
+    const pts = text.trim().split(/\s+/);
+    const next = { mxik: pts[0] || "", packageCode: pts[1] || "", vatPercent: Number(pts[2]) };
+    const bad = pts.length === 3 ? inpay.validateFiscal(next) : "3 ta qiymat kerak";
+    if (bad) return ctx.reply("⚠️ "+esc(bad)+"\nFormat: <code>MXIK qadoq_kodi QQS</code> (QQS 0 yoki 12)", { parse_mode:"HTML" });
+    db.setSetting("inpay_mxik", next.mxik); db.setSetting("inpay_package_code", next.packageCode); db.setSetting("inpay_vat_percent", String(next.vatPercent));
+    ctx.session.step = "idle";
+    return ctx.reply("✅ Yangilandi\n\n"+mxikText(), { parse_mode:"HTML", reply_markup: backToPanel() });
   }
   if (step === "admin_card" && isAdmin(ctx.from.id)) {
     const m = text.match(/^([\d\s]{8,})\s+(.+)$/);
