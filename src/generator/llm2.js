@@ -54,13 +54,14 @@ async function call({ system, user, provider, cfg, maxTokens }) {
 }
 
 // 2-bosqichli parallel spec generatsiya
-async function generateSpecParallel({ topic, slides, sourceContent, language, studentName, studentGroup, provider, anthropicKey, anthropicModel, openaiKey, openaiModel, onProgress }) {
+async function generateSpecParallel({ topic, slides, sourceContent, language, studentName, studentGroup, noTitle = false, provider, anthropicKey, anthropicModel, openaiKey, openaiModel, onProgress }) {
   const progress = (pct, phase) => { try { if (onProgress) Promise.resolve(onProgress(pct, phase)).catch(() => {}); } catch (_) {} };
   const L = labels(language);
   const cfg = { anthropicKey, anthropicModel, openaiKey, openaiModel };
   // ensureStructure 3 ta slayd qo'shadi: titul + reja(agenda) + adabiyotlar(references)
   // Xulosa esa mazmunli slaydlar qatorida bo'ladi (outline uni ham yaratadi)
-  const contentSlides = Math.max(2, slides - 3);
+  // Titulsiz taqdimotda (admin/bepul foydalanuvchi) titul slaydi o'rniga bitta mazmunli slayd ko'proq
+  const contentSlides = Math.max(2, slides - (noTitle ? 2 : 3));
 
   // ── PASS 1: OUTLINE ─────────────────────────────────────
   console.log("[taqdimot] 1-pass: outline (" + contentSlides + " mazmunli slayd)...");

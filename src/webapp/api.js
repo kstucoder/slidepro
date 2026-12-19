@@ -204,7 +204,7 @@ function createApiRouter(deps) {
   // Narxni oldindan hisoblash (va xatolarni ko'rsatish)
   router.post("/orders/quote", (req, res) => {
     const id = req.tgUser.id;
-    const v = checkout.validateDraft(req.body && req.body.draft, { isAdmin: access.isAdmin(id) });
+    const v = checkout.validateDraft(req.body && req.body.draft, { isFree: access.isFree(id) });
     const amount = v.clean.workType && (v.clean.slides || v.clean.pages) ? checkout.priceFor(id, v.clean) : null;
     res.json({ ok: v.ok, errors: v.errors, amount });
   });

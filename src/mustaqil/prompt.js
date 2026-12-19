@@ -17,12 +17,13 @@ const WORDS_PER_PAGE = 318;
 // har bob yangi betdan boshlanishidagi bo'sh joy, chizmalar va jadval/formulalar egallaydigan
 // joy ayiriladi. Maqsad so'ralgandan ~1 bet ko'proq: ortig'ini dastur bepul qisqartiradi,
 // kam chiqsa esa qo'shimcha AI so'rovi kerak bo'lardi.
-function wordsForPages(pages) {
+// noCover: titul (muqova) beti yo'q — matnga bitta bet ko'proq qoladi.
+function wordsForPages(pages, { noCover = false } = {}) {
   const p = Math.max(3, Number(pages) || 10);
   const mains = p <= 15 ? 3 : p <= 25 ? 4 : 5;
   const chapters = mains + 2;
   const drawings = p <= 10 ? 3 : p <= 20 ? 4 : p <= 30 ? 5 : 6;
-  const textPages = (p + 1) - 3 - chapters * 0.45 - drawings * 0.45 - 0.5;
+  const textPages = (p + 1) - (noCover ? 2 : 3) - chapters * 0.45 - drawings * 0.45 - 0.5;
   return Math.round(Math.max(textPages, 2) * WORDS_PER_PAGE);
 }
 
@@ -31,8 +32,8 @@ function outlineSystemPrompt() {
   return `Sen akademik mustaqil ish tuzilmasini yaratuvchi mutaxassissan. FAQAT to'g'ri JSON qaytarasan — hech qanday izoh, markdown, backtick yo'q.`;
 }
 
-function outlineUserPrompt({ topic, pages, language, studentName, studentGroup, org, supervisor, sourceContent }) {
-  const totalWords = wordsForPages(pages);
+function outlineUserPrompt({ topic, pages, language, studentName, studentGroup, org, supervisor, sourceContent, noCover = false }) {
+  const totalWords = wordsForPages(pages, { noCover });
   const lang = language || "o'zbek";
   const contentNote = sourceContent
     ? `\n\nFoydalanuvchi quyidagi manba kontentini berdi — asosiy g'oyalar va faktlar SHUNGA asoslansin:\n---\n${sourceContent.slice(0,3000)}\n---`

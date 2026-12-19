@@ -72,10 +72,11 @@ function captionHeight(text) {
 // spec: { chapters, references, meta }; mediaCache: Map("c_1" → {height})
 function estimatePages(spec, mediaCache = new Map()) {
   const f = new Flow();
-  // 1-bet: muqova
+  // 1-bet: muqova (titulsiz hujjatda yo'q — REJA 1-betdan boshlanadi)
   f.pages = 1; f.y = 0;
-  // 2-bet: REJA
-  f.pages++; f.y = 0;
+  // REJA: yangi bet
+  if (!(spec.meta && spec.meta.noCover)) f.pages++;
+  f.y = 0;
   const reja = [];
   (spec.chapters || []).forEach((ch) => {
     reja.push(ch.title);

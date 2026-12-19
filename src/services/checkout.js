@@ -7,7 +7,7 @@ const { config } = require("../config");
 const db = require("../db");
 const access = require("./access");
 const { calcPrice, calcMustaqilPrice, currency, formatAmount } = require("../pricing");
-const { requiresStudentDetails } = require("../order-flow");
+const { requiresStudentDetails, hasTitlePage } = require("../order-flow");
 const profile = require("../profile");
 
 const LANGS = { uz: "o'zbek", ru: "rus", en: "ingliz" };
@@ -43,11 +43,13 @@ function lastStudent(userId) {
 // Buyurtma formasi uchun hammasi bitta javobda
 function options(userId, deps = {}) {
   const id = Number(userId);
-  const admin = access.isAdmin(id);
-  const needsStudent = requiresStudentDetails({ isAdmin: admin });
+  const free = access.isFree(id);
+  const needsStudent = requiresStudentDetails({ isFree: free });
   return {
-    isFree: access.isFree(id),
+    isFree: free,
     needsStudent,
+    // Admin va bepul foydalanuvchi hujjatida titul yo'q — ilova titul bo'limini ko'rsatmaydi
+    titlePage: hasTitlePage({ isFree: free }),
     missingProfile: needsStudent ? profile.missingFields(db.getProfile(id)) : [],
     // Ilova formasi uchun: saqlangan titul ma'lumotlari ("-" bo'sh deb beriladi)
     profile: profile.snapshot(db.getProfile(id)),
@@ -60,7 +62,7 @@ function options(userId, deps = {}) {
 }
 
 // Kiritilganlarni tekshirish. Natija: { ok, errors, clean }
-function validateDraft(draft, { isAdmin = false } = {}) {
+function validateDraft(draft, { isAdmin = false, isFree = false } = {}) {
   const d = draft || {};
   const errors = {};
   const workType = d.workType === "mustaqil" ? "mustaqil" : d.workType === "taqdimot" ? "taqdimot" : null;
@@ -77,7 +79,8 @@ function validateDraft(draft, { isAdmin = false } = {}) {
   if (!language) errors.language = "Tilni tanlang";
 
   let studentName = "", studentGroup = "";
-  if (requiresStudentDetails({ isAdmin })) {
+  const withTitle = hasTitlePage({ isAdmin, isFree });
+  if (requiresStudentDetails({ isAdmin, isFree })) {
     studentName = clip(d.studentName, MAX_NAME);
     studentGroup = clip(d.studentGroup, MAX_NAME);
     if (studentName.length < 3) errors.studentName = "F.I.Sh. ni to'liq yozing";
@@ -93,7 +96,7 @@ function validateDraft(draft, { isAdmin = false } = {}) {
   // Ilovadagi bitta sahifali forma titul maydonlarini ham yuboradi. Ular ixtiyoriy:
   // bo'sh maydon titulda chiqmaydi, to'ldirilgani tekshiriladi.
   let titleProfile = null;
-  if (d.profile && typeof d.profile === "object") {
+  if (withTitle && d.profile && typeof d.profile === "object") {
     titleProfile = {};
     for (const k of profile.KEYS) {
       const raw = d.profile[k];
@@ -130,12 +133,13 @@ function cardInfo() {
 // Natija: { orderId, amount, payment: { kind: "free" | "manual" | "inpay", ... } }
 async function createOrder(userId, draft, method, deps = {}) {
   const id = Number(userId);
-  const admin = access.isAdmin(id);
-  const v = validateDraft(draft, { isAdmin: admin });
+  const free = access.isFree(id);
+  const v = validateDraft(draft, { isFree: free });
   if (!v.ok) throw new CheckoutError("invalid", 400, { errors: v.errors });
   const c = v.clean;
 
-  const needsStudent = requiresStudentDetails({ isAdmin: admin });
+  const needsStudent = requiresStudentDetails({ isFree: free });
+  const noTitle = !hasTitlePage({ isFree: free });
   const prof = db.getProfile(id);
   if (c.titleProfile) {
     // To'ldirilgan maydonlar keyingi buyurtmalar uchun eslab qolinadi
@@ -145,14 +149,13 @@ async function createOrder(userId, draft, method, deps = {}) {
     if (missing.length) throw new CheckoutError("profile_missing", 400, { missing });
   }
 
-  const free = access.isFree(id);
   const amount = priceFor(id, c);
   const base = {
     user_tg_id: id, work_type: c.workType, topic: c.topic, slides: c.slides, pages: c.pages,
     student_name: c.studentName, student_group: c.studentGroup, language: c.language,
-    ...(c.titleProfile || profile.snapshot(prof)),
+    ...(noTitle ? {} : (c.titleProfile || profile.snapshot(prof))),
     has_content: c.hasContent, content_text: c.contentText,
-    amount, currency: currency(),
+    amount, currency: currency(), no_title: noTitle,
   };
 
   if (free) {
