@@ -59,6 +59,8 @@ export default function NewOrder({ me, workType: initialType, onClose, onCreated
   const presets = PRESETS[workType].filter((n) => n >= min && n <= max);
   const countOk = Number.isInteger(d.count) && d.count >= min && d.count <= max;
   const free = opts ? opts.isFree : me.isFree;
+  // Admin va bepul foydalanuvchi hujjatida titul yo'q — titul bo'limi ko'rsatilmaydi
+  const withTitle = opts ? opts.titlePage !== false : !me.isFree;
   const p = me.prices;
   const amount = free || !countOk ? (free ? 0 : null)
     : workType === "mustaqil" ? p.pageBase + p.perPage * d.count : p.slideBase + p.perSlide * d.count;
@@ -92,7 +94,7 @@ export default function NewOrder({ me, workType: initialType, onClose, onCreated
       if (d.studentName.trim().length < 3) e.studentName = "F.I.Sh. ni to'liq yozing";
       if (!d.studentGroup.trim()) e.studentGroup = "Guruhingizni yozing";
     }
-    for (const f of me.profileFields) {
+    if (withTitle) for (const f of me.profileFields) {
       const v = String(prof[f.key] || "").trim();
       if (v && !isSkip(v) && v.length < 2) e[f.key] = "Kamida 2 ta harf yozing yoki bo'sh qoldiring";
     }
@@ -134,7 +136,7 @@ export default function NewOrder({ me, workType: initialType, onClose, onCreated
     const profile = {};
     for (const f of me.profileFields) { const v = String(prof[f.key] || "").trim(); profile[f.key] = isSkip(v) ? "" : v; }
     const draft = { workType, topic: d.topic, count: d.count, language: d.language, studentName: d.studentName, studentGroup: d.studentGroup,
-      contentText: source === "ai" ? "" : d.contentText, profile };
+      contentText: source === "ai" ? "" : d.contentText, ...(withTitle ? { profile } : {}) };
     try {
       const r = await api.createOrder(draft, free ? undefined : method);
       notify("success");
@@ -232,7 +234,7 @@ export default function NewOrder({ me, workType: initialType, onClose, onCreated
         </section>
       )}
 
-      <section className="section">
+      {withTitle && <section className="section">
         <SectionHead title="Titul varag'i" tag="opt" />
         <div className="card stack">
           {me.profileFields.map((f) => (
@@ -246,7 +248,7 @@ export default function NewOrder({ me, workType: initialType, onClose, onCreated
           ))}
           <span className="field-help">To'ldirganlaringiz keyingi buyurtmalar uchun eslab qolinadi. Bo'sh maydon titulda chiqmaydi.</span>
         </div>
-      </section>
+      </section>}
 
       <section className="section" id="f-contentText">
         <SectionHead title="Matn manbasi" tag="opt" />
