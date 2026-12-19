@@ -95,6 +95,8 @@ test("order-options: to'lov usullari, cheklovlar, yetishmagan titul maydonlari",
   const a = await call("GET", "/api/order-options", { id: ADMIN });
   assert.equal(a.json.needsStudent, false);
   assert.equal(a.json.isFree, true);
+  assert.equal(a.json.titlePage, false);        // admin hujjatida titul yo'q
+  assert.equal(u.json.titlePage, true);         // oddiy foydalanuvchida bor
   assert.deepEqual(a.json.methods, []);
 });
 
@@ -193,6 +195,31 @@ test("bepul (admin): to'lovsiz darhol tayyorlashga yuboriladi, ism-guruh so'ralm
   assert.equal(o.status, "paid");
   assert.equal(o.amount, 0);
   assert.equal(o.language, "rus");
+  assert.equal(o.no_title, 1);
+});
+
+test("bepul foydalanuvchi (VIP): titul bo'limi yo'q, ism-guruh va titul so'ralmaydi, buyurtma titulsiz", async () => {
+  const VIP = 450;
+  db.addFreeUser(VIP, "", ADMIN);
+  const opt = await call("GET", "/api/order-options", { id: VIP });
+  assert.equal(opt.json.titlePage, false);
+  assert.equal(opt.json.needsStudent, false);
+  assert.deepEqual(opt.json.missingProfile, []);
+  // titul maydonlari yuborilsa ham saqlanmaydi va buyurtmaga yozilmaydi
+  const r = await call("POST", "/api/orders", { id: VIP, body: { draft: { workType: "mustaqil", topic: "VIP sinovi", count: 12, language: "uz",
+    profile: { university: "QDTU", faculty: "Energetika", department: "", teacher: "", city: "Qarshi" } } } });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.payment.kind, "free");
+  const o = db.getOrder(r.json.orderId);
+  assert.equal(o.no_title, 1);
+  assert.equal(o.university, null);
+  assert.equal(o.student_name, null);
+});
+
+test("oddiy foydalanuvchi buyurtmalari titulli qoladi (no_title = 0)", async () => {
+  const mine = db.listOrdersByUser(USER, 20);
+  assert.ok(mine.length > 0);
+  for (const o of mine) assert.equal(o.no_title, 0);
 });
 
 test("tayyorlanayotgan buyurtmada jarayon foizi ko'rinadi", async () => {

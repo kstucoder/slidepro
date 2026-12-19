@@ -171,7 +171,7 @@ test("hammaga xabar faqat tasdiqdan keyin yuboriladi", async () => {
   assert.ok(calls.some((c) => c.method === "sendMessage" && c.payload.chat_id === ADMIN && /Xabar yuborildi/.test(c.payload.text)));
 });
 
-test("ism-guruh: admindan so'ralmaydi, bepul foydalanuvchidan so'raladi", async () => {
+test("ism-guruh: admindan ham, bepul foydalanuvchidan ham so'ralmaydi (titul yo'q)", async () => {
   await say(ADMIN, "🎨 Taqdimot");
   await say(ADMIN, "Sinov mavzusi");
   await press(ADMIN, "slides:10");
@@ -187,7 +187,8 @@ test("ism-guruh: admindan so'ralmaydi, bepul foydalanuvchidan so'raladi", async 
   await say(301, "Bepul mavzu");
   await press(301, "slides:10");
   cs = await press(301, "lang:uz");
-  assert.ok(texts(cs).some((t) => /Ismingizni kiriting/.test(t)));
+  assert.ok(!texts(cs).some((t) => /Ismingizni kiriting/.test(t)));
+  assert.ok(texts(cs).some((t) => /Kontent bormi/.test(t)));
   await say(301, "❌ Bekor qilish");
 });
 
@@ -250,4 +251,21 @@ test("admindan titul ma'lumotlari so'ralmaydi", async () => {
   const cs = await press(ADMIN, "lang:uz");
   assert.ok(!texts(cs).some((t) => /universitet/i.test(t)));
   await say(ADMIN, "❌ Bekor qilish");
+});
+
+test("bepul foydalanuvchi (VIP): titul so'ralmaydi, buyurtma titulsiz, oddiy foydalanuvchiniki titulli", async () => {
+  const VIP = 303;
+  db.addFreeUser(VIP, "", ADMIN);
+  await say(VIP, "📝 Mustaqil ish");
+  await say(VIP, "Bepul titulsiz mavzu");
+  await press(VIP, "pages:12");
+  let cs = await press(VIP, "lang:uz");
+  assert.ok(!texts(cs).some((t) => /Ismingizni kiriting|Titul sahifa uchun/.test(t)));
+  cs = await press(VIP, "content:no");
+  assert.ok(!texts(cs).some((t) => /Titul sahifa uchun/.test(t)));
+  const o = db.listOrdersByUser(VIP, 1)[0];
+  assert.equal(o.payment_method, "free");
+  assert.equal(o.no_title, 1);
+  assert.equal(o.university, null);
+  for (const u of db.listOrdersByUser(USER, 20)) assert.equal(u.no_title, 0);
 });
