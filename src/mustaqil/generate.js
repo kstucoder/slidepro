@@ -299,19 +299,20 @@ FAQAT JSON: {"additions":[{"chapter_id":"<id>","section":"<kichik bo'lim sarlavh
 }
 
 // ── ASOSIY GENERATSIYA ─────────────────────────────────────
-async function generateMustaqilIsh({ topic, pages, language, studentName, studentGroup, org, supervisor, titleInfo, sourceContent, llm, outFile, onProgress }) {
+async function generateMustaqilIsh({ topic, pages, language, studentName, studentGroup, org, supervisor, titleInfo, noTitle = false, sourceContent, llm, outFile, onProgress }) {
   // Jarayon ko'rsatkichi: xato bo'lsa ham generatsiyani to'xtatmaydi
   const progress = (pct, phase) => { try { if (onProgress) Promise.resolve(onProgress(pct, phase)).catch(() => {}); } catch (_) {} };
   console.log("[mustaqil] boshlandi:", topic, pages+"bet");
   const lang    = language || "o'zbek";
-  const totalWt = wordsForPages(pages);
+  const noCover = !!noTitle;   // admin/bepul foydalanuvchi: muqova (titul) beti yo'q
+  const totalWt = wordsForPages(pages, { noCover });
 
   // ── PASS 1: OUTLINE ───────────────────────────────────────
   console.log("[mustaqil] 1-pass: outline...");
   progress(5, "Reja tuzilmoqda...");
   let outline = parseOutline(await callLLM({
     system: outlineSystemPrompt(),
-    user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
+    user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent, noCover }),
     llm, maxTokens: 6000, // S2-T4: outline keng budget (JSON uzilishi oldini oladi)
   }));
   if (outline.meta) outline.meta.year = String(new Date().getFullYear());
@@ -324,7 +325,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     console.log("[mustaqil] tuzilma noto'g'ri (intro/xulosa yo'q), qayta so'ralmoqda...");
     const retry = parseOutline(await callLLM({
       system: outlineSystemPrompt(),
-      user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
+      user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent, noCover }),
       llm, maxTokens: 6000, // S2-T4: outline keng budget (JSON uzilishi oldini oladi)
     }));
     if (retry.chapters.some(c=>c.id==="intro") && retry.chapters.some(c=>c.id==="conclusion")) {
@@ -342,7 +343,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     try {
       const again = parseOutline(await callLLM({
         system: outlineSystemPrompt(),
-        user:   langCheck.rule(lang, topic) + "\n\n" + outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
+        user:   langCheck.rule(lang, topic) + "\n\n" + outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent, noCover }),
         llm, maxTokens: 6000,
       }));
       const ok = again.chapters && again.chapters.some(c=>c.id==="intro") && again.chapters.some(c=>c.id==="conclusion");
@@ -372,7 +373,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
     try {
       const again = parseOutline(await callLLM({
         system: outlineSystemPrompt(),
-        user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent }),
+        user:   outlineUserPrompt({ topic, pages, language:lang, studentName, studentGroup, org, supervisor, sourceContent, noCover }),
         llm, maxTokens: 6000,
       }));
       const ok = again.chapters.some(c=>c.id==="intro") && again.chapters.some(c=>c.id==="conclusion");
@@ -684,7 +685,7 @@ async function generateMustaqilIsh({ topic, pages, language, studentName, studen
   let fin = finalize();
   console.log("[mustaqil] tekshiruv:", JSON.stringify(fin.q), "| rasmlar:", fin.figs, "| havolalar qo'shildi:", fin.cites.added);
 
-  const specOf = () => ({ meta:{ ...(outline.meta||{}), language: lang }, chapters, references: refs });
+  const specOf = () => ({ meta:{ ...(outline.meta||{}), language: lang, noCover }, chapters, references: refs });
   let pngCache = await prerenderMedia(chapters, lang);
   let est = estimatePages(specOf(), pngCache);
   console.log("[mustaqil] taxminiy bet:", est, "/ so'ralgan:", pages);

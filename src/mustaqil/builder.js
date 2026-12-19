@@ -515,7 +515,9 @@ async function buildDocument(fullSpec, pngCache) {
   if (meta) meta.year = String(new Date().getFullYear());
 
   const L = labelsFor(meta && meta.language);
-  const coverNodes = buildCoverPage(meta, L);
+  // Titulsiz hujjat (admin/bepul foydalanuvchi): muqova beti umuman yaratilmaydi
+  const noCover = !!(meta && meta.noCover);
+  const coverNodes = noCover ? [] : buildCoverPage(meta, L);
   const rejaNodes  = buildReja(chapters, meta, L);
 
   const contentNodes = [];
@@ -544,8 +546,8 @@ async function buildDocument(fullSpec, pngCache) {
       },
     },
     sections: [
-      // 1-sahifa: Muqova — raqamsiz
-      {
+      // 1-sahifa: Muqova — raqamsiz (titulsiz hujjatda bu bo'lim yo'q)
+      ...(noCover ? [] : [{
         properties: {
           page: {
             margin: { left: mm(30), right: mm(15), top: mm(20), bottom: mm(20) },
@@ -553,14 +555,14 @@ async function buildDocument(fullSpec, pngCache) {
         },
         footers: { default: new Footer({ children: [] }) },
         children: coverNodes,
-      },
-      // 2+ sahifa: REJA + kontent — raqamlash 2-dan
+      }]),
+      // REJA + kontent — raqamlash muqovadan keyin 2-dan, muqovasiz hujjatda 1-dan
       {
         properties: {
-          type: SectionType.NEXT_PAGE,
+          ...(noCover ? {} : { type: SectionType.NEXT_PAGE }),
           page: {
             margin: { left: mm(30), right: mm(15), top: mm(20), bottom: mm(20) },
-            pageNumbers: { start: 2, formatType: NumberFormat.DECIMAL },
+            pageNumbers: { start: noCover ? 1 : 2, formatType: NumberFormat.DECIMAL },
           },
         },
         footers: { default: new Footer({ children: [footerPara] }) },
