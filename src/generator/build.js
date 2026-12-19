@@ -44,7 +44,7 @@ async function buildPresentation(spec, outFile) {
   const pres = new pptxgen();
   pres.layout = "LAYOUT_WIDE";
   pres.author = "Sessiya Yordamchi";
-  pres.title = (spec.slides && spec.slides[0] && spec.slides[0].title) || "Taqdimot";
+  pres.title = spec.docTitle || (spec.slides && spec.slides[0] && spec.slides[0].title) || "Taqdimot";
 
   const ctx = makeCtx(t);
   spec.slides.forEach((sd, i) => {
@@ -59,10 +59,10 @@ async function buildPresentation(spec, outFile) {
 
 // mavzu (+ ixtiyoriy kontent) -> 2-bosqichli PARALLEL LLM -> spec -> .pptx
 // Pass1: outline (aniq N slayd), Pass2: har slayd parallel to'liq kontent
-async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, titleInfo, llm, outFile, onProgress }) {
+async function generatePresentation({ topic, slides, sourceContent, extra, palette, language, studentName, studentGroup, titleInfo, noTitle = false, llm, outFile, onProgress }) {
   const L = labels(language);
   const { spec, usedProvider } = await generateSpecParallel({
-    topic, slides, sourceContent, language, studentName, studentGroup,
+    topic, slides, sourceContent, language, studentName, studentGroup, noTitle,
     provider: (llm && llm.provider) || "anthropic",
     anthropicKey: llm && llm.anthropicKey,
     anthropicModel: (llm && llm.anthropicModel) || process.env.MODEL || "claude-sonnet-4-6",
@@ -79,13 +79,26 @@ async function generatePresentation({ topic, slides, sourceContent, extra, palet
     throw new Error("Yaroqsiz spec: 'slides' massivi topilmadi.");
   }
 
-  // Titul slaydiga joriy yil va talaba ma'lumotlarini majburiy o'rnatish
-  const titleSlide = spec.slides.find((s) => s.layout === "title");
-  if (titleSlide) applyTitleInfo(titleSlide, { studentName, studentGroup, titleInfo, L });
+  if (noTitle) {
+    // Admin/bepul foydalanuvchi: titul slaydi yaratilmaydi (taqdimot reja slaydidan boshlanadi)
+    removeTitleSlide(spec);
+  } else {
+    // Titul slaydiga joriy yil va talaba ma'lumotlarini majburiy o'rnatish
+    const titleSlide = spec.slides.find((s) => s.layout === "title");
+    if (titleSlide) applyTitleInfo(titleSlide, { studentName, studentGroup, titleInfo, L });
+  }
 
   if (onProgress) { try { await onProgress(90, "PowerPoint fayli yig'ilmoqda..."); } catch (_) {} }
   await buildPresentation(spec, outFile);
   return { outFile, slideCount: spec.slides.length, palette: spec.palette || "ocean", usedProvider };
+}
+
+// Titulsiz taqdimot: titul slayd(lar)i olib tashlanadi, qolgan tartib o'zgarmaydi
+function removeTitleSlide(spec) {
+  const t = (spec.slides || []).find((s) => s && s.layout === "title");
+  if (t && t.title) spec.docTitle = t.title;   // fayl xossalaridagi nom uchun
+  spec.slides = (spec.slides || []).filter((s) => s && s.layout !== "title");
+  return spec;
 }
 
 // Titul slaydi: universitet/fakultet/kafedra tepada, talaba va o'qituvchi pastda,
@@ -108,4 +121,4 @@ function applyTitleInfo(slide, { studentName, studentGroup, titleInfo, L }) {
   return slide;
 }
 
-module.exports = { buildPresentation, generatePresentation, ensureIcons, ICONS_DIR, applyTitleInfo };
+module.exports = { buildPresentation, generatePresentation, ensureIcons, ICONS_DIR, applyTitleInfo, removeTitleSlide };
