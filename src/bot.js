@@ -6,7 +6,7 @@ const { config, assertConfig } = require("./config");
 const db = require("./db");
 const { calcPrice, calcMustaqilPrice, priceSettings, currency, formatAmount } = require("./pricing");
 const menus = require("./menus");
-const { requiresStudentDetails } = require("./order-flow");
+const { requiresStudentDetails, hasTitlePage } = require("./order-flow");
 const profile = require("./profile");
 const { BTN } = menus;
 const { extractText, cleanText } = require("./content/extract");
@@ -158,7 +158,7 @@ bot.hears(BTN.back, async (ctx) => {
     return ctx.reply("Menyudan tanlang 👇", { reply_markup: mainMenu(ctx.from.id) });
   }
   const prev = menus.prevStep(step, ctx.session.draft.workType,
-    { skipStudent: !requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) }),
+    { skipStudent: !requiresStudentDetails({ isFree: isFree(ctx.from.id) }),
       askedProfile: !!ctx.session.draft.askedProfile, lastProfileStep: ctx.session.draft.lastProfileStep });
   if (!prev) return cancelFlow(ctx);
   if (step === "await_receipt") dropPendingOrder(ctx);
@@ -274,7 +274,7 @@ bot.callbackQuery("prof:back", async (ctx) => {
 // Ism-guruhdan keyin: titul ma'lumotlarining yetishmaganlarini bir marta so'raymiz
 async function afterStudentDetails(ctx) {
   const d = ctx.session.draft;
-  const missing = requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) })
+  const missing = requiresStudentDetails({ isFree: isFree(ctx.from.id) })
     ? profile.missingFields(db.getProfile(ctx.from.id)) : [];
   if (missing.length) {
     if (!d.askedProfile) {
@@ -696,8 +696,8 @@ bot.callbackQuery(/^lang:(uz|ru|en)$/, async (ctx) => {
   const langMap = { uz:"o'zbek", ru:"rus", en:"ingliz" };
   ctx.session.draft.language = langMap[ctx.match[1]];
   await ctx.editMessageText("✅ Til: "+langMap[ctx.match[1]]);
-  // Admindan ism-guruh so'ralmaydi: to'g'ridan-to'g'ri kontent bosqichiga
-  if (!requiresStudentDetails({ isAdmin: isAdmin(ctx.from.id) })) {
+  // Admin va bepul foydalanuvchidan ism-guruh so'ralmaydi (ularning hujjatida titul yo'q)
+  if (!requiresStudentDetails({ isFree: isFree(ctx.from.id) })) {
     ctx.session.draft.studentName = ""; ctx.session.draft.studentGroup = "";
     ctx.session.step = "await_content_choice";
     return askContent(ctx);
@@ -945,7 +945,6 @@ async function proceedToPayment(ctx) {
   const d = ctx.session.draft;
   delete d.editFromPayment;
   const prof = db.getProfile(ctx.from.id);
-  const titleInfo = profile.snapshot(prof);
   const isMustaqil = d.workType === "mustaqil";
   const amount = isFree(ctx.from.id) ? 0 : (isMustaqil ? calcMustaqilPrice(d.pages||15) : calcPrice(d.slides||10));
   d.amount = amount;
@@ -955,15 +954,15 @@ async function proceedToPayment(ctx) {
       user_tg_id: ctx.from.id, work_type: d.workType||"taqdimot",
       topic: d.topic, slides: d.slides, pages: d.pages,
       student_name: d.studentName||"", student_group: d.studentGroup||"",
-      language: d.language||"o'zbek", ...titleInfo,
+      language: d.language||"o'zbek",   // titulsiz: titul ma'lumotlari yozilmaydi
       has_content: d.has_content, content_text: d.content_text,
       amount: 0, currency: currency(), status: "paid", payment_method: "free",
+      no_title: !hasTitlePage({ isFree: true }),
     });
     ctx.session.step = "idle";
     await ctx.reply(
       "🎁 Bepul rejim — to'lovsiz!\n\n📌 "+esc(d.topic)+"\n"+
       (isMustaqil ? "📄 "+d.pages+" sahifa" : "🎨 "+d.slides+" slayd")+
-      (profile.summaryLines(prof).length ? "\n"+profile.summaryLines(prof).join("\n") : "")+
       "\n\nTayyorlanmoqda... Tayyor bo'lgach fayl shu yerga keladi.",
       { parse_mode:"HTML", reply_markup: mainMenu(ctx.from.id) }
     );
@@ -1003,6 +1002,7 @@ bot.callbackQuery(/^pay:(manual|inpay)$/, async (ctx) => {
     language: d.language||"o'zbek", ...profile.snapshot(db.getProfile(ctx.from.id)),
     has_content: d.has_content, content_text: d.content_text,
     amount: d.amount, currency: currency(), status: "awaiting_payment", payment_method: method,
+    no_title: !hasTitlePage({ isFree: isFree(ctx.from.id) }),
   });
   ctx.session.draft.orderId = orderId;
   const isMustaqil = d.workType === "mustaqil";
