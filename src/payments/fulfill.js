@@ -69,19 +69,21 @@ async function fulfillOrder(orderId) {
   // Titul ma'lumotlari — buyurtma paytidagi nusxa
   const titleInfo = { university: order.university || "", faculty: order.faculty || "",
     department: order.department || "", teacher: order.teacher || "", city: order.city || "" };
+  // Admin va bepul foydalanuvchi buyurtmasi: titul sahifasi/slaydi yaratilmaydi
+  const noTitle = !!order.no_title;
 
   try {
     let res;
     if (isMustaqil) {
       res = await generateMustaqilIsh({ topic: order.topic, pages: order.pages || 15,
         language: order.language || "o'zbek", studentName: order.student_name || "", studentGroup: order.student_group || "",
-        org: titleInfo.university, supervisor: titleInfo.teacher, titleInfo,
+        org: titleInfo.university, supervisor: titleInfo.teacher, titleInfo, noTitle,
         sourceContent: order.content_text || "", llm: llmCfg, outFile, onProgress });
       res.slideCount = order.pages || 15;
     } else {
       res = await generatePresentation({ topic: order.topic, slides: order.slides,
         sourceContent: order.content_text || "", language: order.language || "o'zbek",
-        studentName: order.student_name || "", studentGroup: order.student_group || "", titleInfo,
+        studentName: order.student_name || "", studentGroup: order.student_group || "", titleInfo, noTitle,
         llm: llmCfg, outFile, onProgress });
     }
     await onProgress(95, "Fayl yuborilmoqda...");

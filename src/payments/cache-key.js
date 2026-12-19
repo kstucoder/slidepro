@@ -18,6 +18,9 @@ const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
 // Titul maydonlari bo'sh bo'lsa kalit avvalgidek qoladi (eski kesh yozuvlari ishlayveradi)
 const TITLE_KEYS = ["university", "faculty", "department", "teacher", "city"];
 function whoFields(order) {
+  // Titulsiz fayl (admin/bepul foydalanuvchi): ism va titul yo'q, faqat til muhim.
+  // Alohida belgi bilan — titulli fayl bilan aralashmaydi.
+  if (order.no_title) return ["notitle", norm(order.language)];
   const base = [norm(order.student_name), norm(order.student_group), norm(order.language)];
   const title = TITLE_KEYS.map((k) => norm(order[k]));
   return title.some(Boolean) ? base.concat(title) : base;
